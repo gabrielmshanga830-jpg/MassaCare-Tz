@@ -1,0 +1,231 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private profile for a MassaCare Tz client or service provider account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "email": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "city": { "type": "string", "maxLength": 40 },
+        "role": { "type": "string", "enum": ["client", "therapist"] },
+        "therapistId": { "type": "string", "maxLength": 64 },
+        "blocked": { "type": "boolean" },
+        "blockedReason": { "type": "string", "maxLength": 200 },
+        "blockedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "email", "phone", "city", "role", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "A massage therapy appointment booked by a client.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "therapistId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "therapistName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "serviceName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "priceTsh": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "date": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "timeSlot": { "type": "string", "minLength": 3, "maxLength": 16 },
+        "locationType": { "type": "string", "enum": ["Studio", "Nyumbani"] },
+        "address": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 260 },
+        "status": { "type": "string", "enum": ["Imethibitishwa", "Imekamilika", "Imeghairiwa"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "clientName", "therapistId", "therapistName", "serviceName",
+        "priceTsh", "durationMin", "date", "timeSlot", "locationType",
+        "address", "notes", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Public non-PII client review / feedback for a massage therapist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "therapistId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "authorName", "therapistId", "rating", "comment", "createdAt"]
+    },
+    "ProblemReport": {
+      "title": "ProblemReport",
+      "description": "Safety or service issue report submitted by a client to MassaCare Tz Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "therapistId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "therapistName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["Imepokelewa", "Inashughulikiwa", "Imetatuliwa"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "reporterName", "therapistId", "therapistName", "category", "details", "status", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Real-time persistent chat thread between a client and a therapist.",
+      "type": "object",
+      "properties": {
+        "conversationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "therapistId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "therapistName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "lastMessage": { "type": "string", "maxLength": 500 },
+        "lastSenderId": { "type": "string", "maxLength": 128 },
+        "lastSenderRole": { "type": "string", "enum": ["client", "therapist", "system"] },
+        "unreadByProvider": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "conversationId", "clientId", "clientName", "therapistId", "therapistName",
+        "lastMessage", "lastSenderId", "lastSenderRole", "unreadByProvider",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ConversationMessage": {
+      "title": "ConversationMessage",
+      "description": "Individual message inside a client-therapist conversation.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "role": { "type": "string", "enum": ["client", "therapist", "system"] },
+        "text": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "role", "text", "createdAt"]
+    },
+    "ProviderProfile": {
+      "title": "ProviderProfile",
+      "description": "Public-facing service provider application and approved listing (no personal phone/email PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "area": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "bio": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "experienceYears": { "type": "number" },
+        "languages": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "studioAvailable": { "type": "boolean" },
+        "studioAddress": { "type": "string", "maxLength": 160 },
+        "homeService": { "type": "boolean" },
+        "specialties": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "primaryServiceName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "priceFromTsh": { "type": "number" },
+        "durationMin": { "type": "number" },
+        "extraServicesNote": { "type": "string", "maxLength": 600 },
+        "coverPhoto": { "type": "string", "maxLength": 200000 },
+        "photoCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["draft", "pending", "approved", "rejected"] },
+        "verified": { "type": "boolean" },
+        "adminNote": { "type": "string", "maxLength": 400 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "approvedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "name", "title", "city", "area", "bio", "experienceYears",
+        "languages", "studioAvailable", "studioAddress", "homeService", "specialties",
+        "primaryServiceName", "priceFromTsh", "durationMin", "extraServicesNote",
+        "coverPhoto", "photoCount", "status", "verified", "adminNote",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "ProviderPhoto": {
+      "title": "ProviderPhoto",
+      "description": "Compressed gallery photo uploaded by a service provider for Admin verification and approved listing.",
+      "type": "object",
+      "properties": {
+        "photoId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "caption": { "type": "string", "maxLength": 80 },
+        "dataUrl": { "type": "string", "minLength": 32, "maxLength": 240000 },
+        "isCover": { "type": "boolean" },
+        "order": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["photoId", "userId", "caption", "dataUrl", "isCover", "order", "createdAt"]
+    },
+    "AppConfig": {
+      "title": "AppConfig",
+      "description": "Live public app content and settings editable exclusively by Admin after publishing (no PII/secrets).",
+      "type": "object",
+      "properties": {
+        "heroTitle": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "heroSubtitle": { "type": "string", "maxLength": 240 },
+        "safetyBannerSw": { "type": "string", "minLength": 4, "maxLength": 360 },
+        "safetyBannerEn": { "type": "string", "maxLength": 360 },
+        "adminPhoneDisplay": { "type": "string", "minLength": 6, "maxLength": 30 },
+        "announcement": { "type": "string", "maxLength": 300 },
+        "announcementActive": { "type": "boolean" },
+        "citiesText": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "hiddenFeaturedIds": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "heroTitle", "heroSubtitle", "safetyBannerSw", "safetyBannerEn",
+        "adminPhoneDisplay", "announcement", "announcementActive",
+        "citiesText", "hiddenFeaturedIds", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile containing contact info."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Client massage bookings visible to owner, therapists, and admin."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Public non-PII therapist reviews submitted by signed-in clients."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ProblemReport" },
+      "description": "Client safety and service issue reports submitted to Admin."
+    },
+    "/conversations/{convId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "Persistent client-provider and provider-admin verification conversation threads."
+    },
+    "/conversations/{convId}/messages/{msgId}": {
+      "schema": { "$ref": "#/entities/ConversationMessage" },
+      "description": "Messages within a conversation thread."
+    },
+    "/providerProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/ProviderProfile" },
+      "description": "Service provider onboarding details and Admin-approved public profile."
+    },
+    "/providerProfiles/{userId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/ProviderPhoto" },
+      "description": "Gallery photos uploaded by the provider for Admin review and client listing."
+    },
+    "/appConfig/{configId}": {
+      "schema": { "$ref": "#/entities/AppConfig" },
+      "description": "Singleton public app settings (main) editable only by Admin."
+    }
+  }
+}

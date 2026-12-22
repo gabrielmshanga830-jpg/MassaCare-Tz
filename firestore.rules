@@ -1,0 +1,530 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'gabrielmshanga52@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isProvider() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'therapist';
+    }
+
+    function isNotBlocked() {
+      return isAdmin()
+        || !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || !('blocked' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.blocked != true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'name', 'email', 'phone', 'city', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'userId', 'name', 'email', 'phone', 'city', 'role', 'therapistId',
+          'blocked', 'blockedReason', 'blockedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.email is string && data.email.size() <= 120
+        && data.phone is string && data.phone.size() <= 24
+        && data.city is string && data.city.size() <= 40
+        && data.role is string && data.role in ['client', 'therapist']
+        && (!('therapistId' in data) || (data.therapistId is string && data.therapistId.size() <= 64))
+        && (!('blocked' in data) || data.blocked is bool)
+        && (!('blockedReason' in data) || (data.blockedReason is string && data.blockedReason.size() <= 200))
+        && (!('blockedAt' in data) || data.blockedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll([
+          'userId', 'clientName', 'therapistId', 'therapistName', 'serviceName',
+          'priceTsh', 'durationMin', 'date', 'timeSlot', 'locationType',
+          'address', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'clientName', 'therapistId', 'therapistName', 'serviceName',
+          'priceTsh', 'durationMin', 'date', 'timeSlot', 'locationType',
+          'address', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 60
+        && data.therapistId is string && isValidId(data.therapistId) && data.therapistId.size() <= 64
+        && data.therapistName is string && data.therapistName.size() >= 1 && data.therapistName.size() <= 60
+        && data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 80
+        && data.priceTsh is number && data.priceTsh >= 0 && data.priceTsh <= 5000000
+        && data.durationMin is number && data.durationMin >= 15 && data.durationMin <= 300
+        && data.date is string && data.date.size() >= 8 && data.date.size() <= 20
+        && data.timeSlot is string && data.timeSlot.size() >= 3 && data.timeSlot.size() <= 16
+        && data.locationType is string && data.locationType in ['Studio', 'Nyumbani']
+        && data.address is string && data.address.size() <= 160
+        && data.notes is string && data.notes.size() <= 260
+        && data.status is string && data.status in ['Imethibitishwa', 'Imekamilika', 'Imeghairiwa']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['userId', 'authorName', 'therapistId', 'rating', 'comment', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'authorName', 'therapistId', 'rating', 'comment', 'createdAt'])
+        && data.userId is string && data.userId == request.auth.uid && isValidId(data.userId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.therapistId is string && isValidId(data.therapistId) && data.therapistId.size() <= 64
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 1 && data.comment.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll([
+          'userId', 'reporterName', 'therapistId', 'therapistName',
+          'category', 'details', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'reporterName', 'therapistId', 'therapistName',
+          'category', 'details', 'status', 'createdAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 60
+        && data.therapistId is string && isValidId(data.therapistId) && data.therapistId.size() <= 64
+        && data.therapistName is string && data.therapistName.size() >= 1 && data.therapistName.size() <= 60
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.details is string && data.details.size() >= 1 && data.details.size() <= 500
+        && data.status is string && data.status in ['Imepokelewa', 'Inashughulikiwa', 'Imetatuliwa']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidConversation(data, convId) {
+      return data.keys().hasAll([
+          'conversationId', 'clientId', 'clientName', 'therapistId', 'therapistName',
+          'lastMessage', 'lastSenderId', 'lastSenderRole', 'unreadByProvider',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'conversationId', 'clientId', 'clientName', 'therapistId', 'therapistName',
+          'lastMessage', 'lastSenderId', 'lastSenderRole', 'unreadByProvider',
+          'createdAt', 'updatedAt'
+        ])
+        && data.conversationId is string && data.conversationId == convId && isValidId(data.conversationId)
+        && data.clientId is string && isValidId(data.clientId)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 60
+        && data.therapistId is string && isValidId(data.therapistId) && data.therapistId.size() <= 64
+        && data.therapistName is string && data.therapistName.size() >= 1 && data.therapistName.size() <= 60
+        && data.lastMessage is string && data.lastMessage.size() <= 500
+        && data.lastSenderId is string && data.lastSenderId.size() <= 128
+        && data.lastSenderRole is string && data.lastSenderRole in ['client', 'therapist', 'system']
+        && data.unreadByProvider is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMessage(data) {
+      return data.keys().hasAll(['senderId', 'senderName', 'role', 'text', 'createdAt'])
+        && data.keys().hasOnly(['senderId', 'senderName', 'role', 'text', 'createdAt'])
+        && data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && data.role is string && data.role in ['client', 'therapist', 'system']
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCoverPhotoUrl(val) {
+      return val is string
+        && val.size() <= 200000
+        && (val == '' || val.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+    }
+
+    function isValidProviderProfile(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'title', 'city', 'area', 'bio', 'experienceYears',
+          'languages', 'studioAvailable', 'studioAddress', 'homeService', 'specialties',
+          'primaryServiceName', 'priceFromTsh', 'durationMin', 'extraServicesNote',
+          'coverPhoto', 'photoCount', 'status', 'verified', 'adminNote',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'title', 'city', 'area', 'bio', 'experienceYears',
+          'languages', 'studioAvailable', 'studioAddress', 'homeService', 'specialties',
+          'primaryServiceName', 'priceFromTsh', 'durationMin', 'extraServicesNote',
+          'coverPhoto', 'photoCount', 'status', 'verified', 'adminNote',
+          'submittedAt', 'approvedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 60
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 40
+        && data.area is string && data.area.size() >= 2 && data.area.size() <= 60
+        && data.bio is string && data.bio.size() >= 1 && data.bio.size() <= 600
+        && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 50
+        && data.languages is string && data.languages.size() >= 1 && data.languages.size() <= 60
+        && data.studioAvailable is bool
+        && data.studioAddress is string && data.studioAddress.size() <= 160
+        && data.homeService is bool
+        && data.specialties is string && data.specialties.size() >= 1 && data.specialties.size() <= 120
+        && data.primaryServiceName is string && data.primaryServiceName.size() >= 2 && data.primaryServiceName.size() <= 80
+        && data.priceFromTsh is number && data.priceFromTsh >= 1000 && data.priceFromTsh <= 5000000
+        && data.durationMin is number && data.durationMin >= 15 && data.durationMin <= 300
+        && data.extraServicesNote is string && data.extraServicesNote.size() <= 600
+        && isValidCoverPhotoUrl(data.coverPhoto)
+        && data.photoCount is number && data.photoCount >= 0 && data.photoCount <= 5
+        && data.status is string && data.status in ['draft', 'pending', 'approved', 'rejected']
+        && data.verified is bool
+        && data.adminNote is string && data.adminNote.size() <= 400
+        && (!('submittedAt' in data) || data.submittedAt is timestamp)
+        && (!('approvedAt' in data) || data.approvedAt is timestamp)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProviderPhoto(data, userId, photoId) {
+      return data.keys().hasAll(['photoId', 'userId', 'caption', 'dataUrl', 'isCover', 'order', 'createdAt'])
+        && data.keys().hasOnly(['photoId', 'userId', 'caption', 'dataUrl', 'isCover', 'order', 'createdAt'])
+        && data.photoId is string && data.photoId == photoId && isValidId(data.photoId)
+        && data.userId is string && data.userId == userId && isValidId(data.userId)
+        && data.caption is string && data.caption.size() <= 80
+        && data.dataUrl is string && data.dataUrl.size() >= 32 && data.dataUrl.size() <= 240000
+        && data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.isCover is bool
+        && data.order is number && data.order >= 0 && data.order <= 10
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll([
+          'heroTitle', 'heroSubtitle', 'safetyBannerSw', 'safetyBannerEn',
+          'adminPhoneDisplay', 'announcement', 'announcementActive',
+          'citiesText', 'hiddenFeaturedIds', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'heroTitle', 'heroSubtitle', 'safetyBannerSw', 'safetyBannerEn',
+          'adminPhoneDisplay', 'announcement', 'announcementActive',
+          'citiesText', 'hiddenFeaturedIds', 'updatedAt'
+        ])
+        && data.heroTitle is string && data.heroTitle.size() >= 2 && data.heroTitle.size() <= 120
+        && data.heroSubtitle is string && data.heroSubtitle.size() <= 240
+        && data.safetyBannerSw is string && data.safetyBannerSw.size() >= 4 && data.safetyBannerSw.size() <= 360
+        && data.safetyBannerEn is string && data.safetyBannerEn.size() <= 360
+        && data.adminPhoneDisplay is string && data.adminPhoneDisplay.size() >= 6 && data.adminPhoneDisplay.size() <= 30
+        && data.announcement is string && data.announcement.size() <= 300
+        && data.announcementActive is bool
+        && data.citiesText is string && data.citiesText.size() >= 2 && data.citiesText.size() <= 200
+        && data.hiddenFeaturedIds is string && data.hiddenFeaturedIds.size() <= 200
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Private User Profiles (contains email & phone PII) ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == request.auth.uid
+        && (!('blocked' in incoming()) || incoming().blocked == false)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().role == existing().role
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'city', 'therapistId', 'updatedAt'])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'blockedReason', 'blockedAt', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---- Client Bookings ----
+    match /bookings/{bookingId} {
+      allow get: if isSignedIn() && isValidId(bookingId) && (existing().userId == request.auth.uid || isProvider() || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isProvider() || isAdmin());
+      allow create: if isSignedIn()
+        && isNotBlocked()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Imethibitishwa'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && (
+          isAdmin()
+          || (existing().userId == request.auth.uid && existing().status == 'Imethibitishwa')
+          || isProvider()
+        )
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isSignedIn()
+        && isValidId(bookingId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Public Therapist Reviews / Feedback ----
+    match /reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId);
+      allow list: if isSignedIn()
+        && (
+          isAdmin()
+          || (resource.data.therapistId is string && resource.data.rating >= 1)
+        );
+      allow create: if isSignedIn()
+        && isNotBlocked()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && isValidId(reviewId)
+        && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // ---- Safety & Problem Reports ----
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isNotBlocked()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'Imepokelewa'
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+      allow delete: if isAdmin() && isValidId(reportId);
+    }
+
+    // ---- Persistent Conversations & Provider Inbox ----
+    match /conversations/{convId} {
+      allow get: if isSignedIn() && isValidId(convId) && (
+        isAdmin()
+        || (resource == null && convId.matches('^mc_[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$'))
+        || (resource != null && existing().clientId == request.auth.uid)
+        || (resource != null && isProvider() && existing().therapistId != 'admin_review')
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.clientId == request.auth.uid
+        || (isProvider() && resource.data.therapistId != 'admin_review')
+      );
+      allow create: if isSignedIn()
+        && isNotBlocked()
+        && isValidId(convId)
+        && isValidConversation(incoming(), convId)
+        && (
+          incoming().clientId == request.auth.uid
+          || (isAdmin() && incoming().therapistId == 'admin_review')
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isValidId(convId)
+        && isValidConversation(incoming(), convId)
+        && (
+          isAdmin()
+          || existing().clientId == request.auth.uid
+          || (isProvider() && existing().therapistId != 'admin_review')
+        )
+        && incoming().conversationId == existing().conversationId
+        && incoming().clientId == existing().clientId
+        && incoming().therapistId == existing().therapistId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientName', 'lastMessage', 'lastSenderId', 'lastSenderRole', 'unreadByProvider', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(convId);
+
+      match /messages/{msgId} {
+        allow get: if isSignedIn() && isValidId(convId) && isValidId(msgId) && (
+          isAdmin()
+          || get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid
+          || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
+        );
+        allow list: if isSignedIn() && isValidId(convId) && (
+          isAdmin()
+          || get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid
+          || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
+        );
+        allow create: if isSignedIn() && isNotBlocked() && isValidId(convId) && isValidId(msgId)
+          && isValidMessage(incoming())
+          && incoming().createdAt == request.time
+          && (
+            (incoming().role == 'system' && incoming().senderId == 'system' && (
+              isAdmin()
+              || get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid
+              || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
+            ))
+            || (
+              incoming().senderId == request.auth.uid
+              && (
+                (incoming().role == 'client' && get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid)
+                || (incoming().role == 'therapist' && (
+                  isAdmin()
+                  || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
+                ))
+              )
+            )
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(convId) && isValidId(msgId);
+      }
+    }
+
+    // ---- Service Provider Onboarding Profiles & Admin Approval ----
+    match /providerProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (
+        isOwner(userId)
+        || isAdmin()
+        || (resource != null && existing().status == 'approved')
+      );
+      allow list: if isSignedIn() && (
+        isAdmin()
+        || resource.data.status == 'approved'
+        || resource.data.userId == request.auth.uid
+      );
+      allow create: if isSignedIn()
+        && isValidId(userId)
+        && isValidProviderProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && isProvider()
+            && isNotBlocked()
+            && incoming().status in ['draft', 'pending']
+            && incoming().verified == false
+            && incoming().adminNote == ''
+          )
+          || isAdmin()
+        );
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidProviderProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(userId)
+            && isNotBlocked()
+            && incoming().status in ['draft', 'pending']
+            && incoming().verified == false
+            && incoming().adminNote == existing().adminNote
+            && (!('approvedAt' in incoming()) || incoming().approvedAt == existing().approvedAt)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'title', 'city', 'area', 'bio', 'experienceYears',
+              'languages', 'studioAvailable', 'studioAddress', 'homeService',
+              'specialties', 'primaryServiceName', 'priceFromTsh', 'durationMin',
+              'extraServicesNote', 'coverPhoto', 'photoCount', 'status',
+              'submittedAt', 'verified', 'updatedAt'
+            ])
+          )
+          || (
+            isAdmin()
+            && incoming().status in ['draft', 'pending', 'approved', 'rejected']
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+
+      match /photos/{photoId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(photoId) && (
+          isOwner(userId)
+          || isAdmin()
+          || (
+            exists(/databases/$(database)/documents/providerProfiles/$(userId))
+            && get(/databases/$(database)/documents/providerProfiles/$(userId)).data.status == 'approved'
+          )
+        );
+        allow list: if isSignedIn() && isValidId(userId) && (
+          isOwner(userId)
+          || isAdmin()
+          || (
+            exists(/databases/$(database)/documents/providerProfiles/$(userId))
+            && get(/databases/$(database)/documents/providerProfiles/$(userId)).data.status == 'approved'
+          )
+        );
+        allow create: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(photoId)
+          && isValidProviderPhoto(incoming(), userId, photoId)
+          && incoming().createdAt == request.time
+          && (
+            (isOwner(userId) && isProvider() && isNotBlocked())
+            || isAdmin()
+          );
+        allow update: if isSignedIn()
+          && isValidId(userId)
+          && isValidId(photoId)
+          && isValidProviderPhoto(incoming(), userId, photoId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['caption', 'isCover', 'order'])
+          && ((isOwner(userId) && isNotBlocked()) || isAdmin());
+        allow delete: if isValidId(userId) && isValidId(photoId) && (
+          (isOwner(userId) && isNotBlocked())
+          || isAdmin()
+        );
+      }
+    }
+
+    // ---- Public App Configuration / Live Admin CMS ----
+    match /appConfig/{configId} {
+      allow get: if configId == 'main';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && configId == 'main'
+        && isValidAppConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

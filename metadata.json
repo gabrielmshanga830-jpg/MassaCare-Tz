@@ -1,0 +1,6 @@
+{
+  "name": "MassaCare Tz",
+  "description": "Jukwaa la booking ya wataalamu wa massage na wellness waliothibitishwa Tanzania — Dar es Salaam, Arusha, Mwanza, Dodoma na Zanzibar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
