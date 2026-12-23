@@ -333,33 +333,54 @@ export async function updateUserProfile(
   }
 }
 
+function mapUserProfileDoc(id: string, data: Record<string, unknown>): UserProfile {
+  return {
+    userId: String(data.userId || id),
+    name: String(data.name || 'Mteja'),
+    email: String(data.email || ''),
+    phone: String(data.phone || ''),
+    city: String(data.city || 'Dar es Salaam'),
+    role: data.role === 'therapist' ? 'therapist' : 'client',
+    therapistId: data.therapistId ? String(data.therapistId) : '',
+    blocked: Boolean(data.blocked),
+    blockedReason: data.blockedReason ? String(data.blockedReason).slice(0, 200) : '',
+    blockedAt: data.blockedAt ? toMillis(data.blockedAt) : undefined,
+    createdAt: toMillis(data.createdAt),
+    updatedAt: toMillis(data.updatedAt),
+  };
+}
+
 export async function listAllUsers(): Promise<UserProfile[]> {
   const path = 'users';
   try {
     const q = query(collection(db, path), limit(200));
     const snap = await getDocs(q);
     return snap.docs
-      .map((d) => {
-        const data = d.data();
-        return {
-          userId: String(data.userId || d.id),
-          name: String(data.name || 'Mteja'),
-          email: String(data.email || ''),
-          phone: String(data.phone || ''),
-          city: String(data.city || 'Dar es Salaam'),
-          role: data.role === 'therapist' ? 'therapist' : 'client',
-          therapistId: data.therapistId ? String(data.therapistId) : '',
-          blocked: Boolean(data.blocked),
-          blockedReason: data.blockedReason ? String(data.blockedReason).slice(0, 200) : '',
-          blockedAt: data.blockedAt ? toMillis(data.blockedAt) : undefined,
-          createdAt: toMillis(data.createdAt),
-          updatedAt: toMillis(data.updatedAt),
-        } as UserProfile;
-      })
+      .map((d) => mapUserProfileDoc(d.id, d.data() as Record<string, unknown>))
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeAllUsersForAdmin(
+  onUpdate: (users: UserProfile[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'users'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapUserProfileDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('Admin users subscription error:', err);
+      onError?.(err);
+    }
+  );
 }
 
 export async function setUserBlockedStatus(
@@ -518,6 +539,26 @@ export async function listAllBookings(): Promise<Booking[]> {
   }
 }
 
+export function subscribeAllBookingsForAdmin(
+  onUpdate: (bookings: Booking[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'bookings'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapBookingDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('Admin bookings subscription error:', err);
+      onError?.(err);
+    }
+  );
+}
+
 export async function updateBookingStatus(
   bookingId: string,
   status: BookingStatus
@@ -585,6 +626,26 @@ export async function listAllReviews(): Promise<Review[]> {
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeAllReviewsForAdmin(
+  onUpdate: (reviews: Review[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'reviews'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapReviewDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('Admin reviews subscription error:', err);
+      onError?.(err);
+    }
+  );
 }
 
 export async function createReview(input: {
@@ -711,6 +772,26 @@ export async function listAllReports(): Promise<ProblemReport[]> {
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeAllReportsForAdmin(
+  onUpdate: (reports: ProblemReport[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'reports'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapReportDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('Admin reports subscription error:', err);
+      onError?.(err);
+    }
+  );
 }
 
 export async function updateReportStatusInDb(
@@ -1225,6 +1306,31 @@ export async function listAllProviderProfiles(): Promise<ProviderProfile[]> {
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribeAllProviderProfilesForAdmin(
+  onUpdate: (profiles: ProviderProfile[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const q = query(collection(db, 'providerProfiles'), limit(200));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapProviderProfileDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => {
+          const rank = (s: ProviderApprovalStatus) =>
+            s === 'pending' ? 0 : s === 'rejected' ? 1 : s === 'draft' ? 2 : 3;
+          if (rank(a.status) !== rank(b.status)) return rank(a.status) - rank(b.status);
+          return (b.submittedAtMs || b.updatedAtMs) - (a.submittedAtMs || a.updatedAtMs);
+        });
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('Admin providerProfiles subscription error:', err);
+      onError?.(err);
+    }
+  );
 }
 
 export async function listApprovedProviderProfiles(): Promise<ProviderProfile[]> {

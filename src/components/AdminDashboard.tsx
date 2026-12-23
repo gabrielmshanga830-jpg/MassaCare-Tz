@@ -16,7 +16,12 @@ import {
   saveAppConfig,
   sendConversationMessage,
   setUserBlockedStatus,
+  subscribeAllBookingsForAdmin,
   subscribeAllConversationsForAdmin,
+  subscribeAllProviderProfilesForAdmin,
+  subscribeAllReportsForAdmin,
+  subscribeAllReviewsForAdmin,
+  subscribeAllUsersForAdmin,
   subscribeConversationMessages,
   updateBookingStatus,
   updateReportStatusInDb,
@@ -146,12 +151,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [blockReason, setBlockReason] = useState('');
   const [savingBlock, setSavingBlock] = useState(false);
 
+  const [streamError, setStreamError] = useState<string | null>(null);
+
   const loadAll = async () => {
     if (!isAuthorizedAdmin) {
       setLoading(false);
       return;
     }
     setLoading(true);
+    setStreamError(null);
     try {
       const [u, b, rp, rv, apps] = await Promise.all([
         listAllUsers(),
@@ -176,14 +184,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     if (!isAuthorizedAdmin) {
       setLoading(false);
+      setStreamError(null);
       return;
     }
-    void loadAll();
-    const unsub = subscribeAllConversationsForAdmin((list) => {
-      setConversations(list);
-    });
-    return () => unsub();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setLoading(true);
+    setStreamError(null);
+    const pending = new Set([
+      'users',
+      'bookings',
+      'reports',
+      'reviews',
+      'providerProfiles',
+      'conversations',
+    ]);
+    const markSettled = (name: string) => {
+      pending.delete(name);
+      if (pending.size === 0) setLoading(false);
+    };
+    const handleSubError = (name: string, err: Error) => {
+      console.error(`Admin ${name} stream error:`, err);
+      setStreamError(
+        `Imeshindikana kusoma collection "${name}" (${err.message || 'ruhusa imekataliwa'}).`
+      );
+      markSettled(name);
+    };
+
+    const unsubs = [
+      subscribeAllUsersForAdmin(
+        (list) => {
+          setUsers(list);
+          markSettled('users');
+        },
+        (err) => handleSubError('users', err)
+      ),
+      subscribeAllBookingsForAdmin(
+        (list) => {
+          setBookings(list);
+          markSettled('bookings');
+        },
+        (err) => handleSubError('bookings', err)
+      ),
+      subscribeAllReportsForAdmin(
+        (list) => {
+          setReports(list);
+          markSettled('reports');
+        },
+        (err) => handleSubError('reports', err)
+      ),
+      subscribeAllReviewsForAdmin(
+        (list) => {
+          setReviews(list);
+          markSettled('reviews');
+        },
+        (err) => handleSubError('reviews', err)
+      ),
+      subscribeAllProviderProfilesForAdmin(
+        (list) => {
+          setProviderApps(list);
+          markSettled('providerProfiles');
+        },
+        (err) => handleSubError('providerProfiles', err)
+      ),
+      subscribeAllConversationsForAdmin(
+        (list) => {
+          setConversations(list);
+          markSettled('conversations');
+        },
+        (err) => handleSubError('conversations', err)
+      ),
+    ];
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
   }, [isAuthorizedAdmin]);
 
   // Load full gallery photos when Admin opens a provider application
@@ -588,11 +661,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <Lock className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
             <p>
               Dashboard imefunguliwa kwa <strong className="text-white">Password ya Admin</strong>.
-              Sehemu za <strong className="text-white">Shiriki &amp; Play Store</strong>,{' '}
-              <strong className="text-white">Dharura / Settings</strong>, na kubadili password ya
-              Admin zinafanya kazi moja kwa moja. Data binafsi za wateja kwenye database bado
-              zinalindwa na sheria za usalama za Firebase.
+              Ili kuona data zote live (<code className="text-amber-200">users</code>,{' '}
+              <code className="text-amber-200">bookings</code>,{' '}
+              <code className="text-amber-200">providerProfiles</code>,{' '}
+              <code className="text-amber-200">conversations</code>,{' '}
+              <code className="text-amber-200">reviews</code>,{' '}
+              <code className="text-amber-200">reports</code>), ingia kwanza na akaunti ya mmiliki{' '}
+              <strong className="text-white">{ADMIN_EMAIL}</strong> kupitia{' '}
+              <strong className="text-white">Mteja / Mtoa Huduma</strong> kisha rudi hapa.
             </p>
+          </div>
+        )}
+
+        {isAuthorizedAdmin && streamError && (
+          <div className="bg-red-950/45 border border-red-500/45 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-red-100 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+            <p>{streamError}</p>
           </div>
         )}
 
