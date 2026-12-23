@@ -31,6 +31,15 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'therapist';
     }
 
+    function myProviderId() {
+      return (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && ('therapistId' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data)
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.therapistId is string
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.therapistId != '')
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.therapistId
+        : request.auth.uid;
+    }
+
     function isNotBlocked() {
       return isAdmin()
         || !exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -251,6 +260,7 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && incoming().userId == request.auth.uid
+        && (!('therapistId' in incoming()) || incoming().therapistId == '' || incoming().therapistId == userId)
         && (!('blocked' in incoming()) || incoming().blocked == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -264,11 +274,11 @@ service cloud.firestore {
         && (
           (
             isOwner(userId)
-            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'city', 'therapistId', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'email', 'phone', 'city', 'updatedAt'])
           )
           || (
             isAdmin()
-            && incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'blockedReason', 'blockedAt', 'updatedAt'])
+            && incoming().diff(existing()).affectedKeys().hasOnly(['blocked', 'blockedReason', 'blockedAt', 'therapistId', 'updatedAt'])
           )
         );
       allow delete: if false;
@@ -276,8 +286,16 @@ service cloud.firestore {
 
     // ---- Client Bookings ----
     match /bookings/{bookingId} {
-      allow get: if isSignedIn() && isValidId(bookingId) && (existing().userId == request.auth.uid || isProvider() || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isProvider() || isAdmin());
+      allow get: if isSignedIn() && isValidId(bookingId) && (
+        existing().userId == request.auth.uid
+        || (isProvider() && existing().therapistId == myProviderId())
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid
+        || (isProvider() && resource.data.therapistId == myProviderId())
+        || isAdmin()
+      );
       allow create: if isSignedIn()
         && isNotBlocked()
         && isValidId(bookingId)
@@ -292,7 +310,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || (existing().userId == request.auth.uid && existing().status == 'Imethibitishwa')
-          || isProvider()
+          || (isProvider() && existing().therapistId == myProviderId())
         )
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
@@ -348,12 +366,12 @@ service cloud.firestore {
         isAdmin()
         || (resource == null && convId.matches('^mc_[a-zA-Z0-9_\\-]+_' + request.auth.uid + '$'))
         || (resource != null && existing().clientId == request.auth.uid)
-        || (resource != null && isProvider() && existing().therapistId != 'admin_review')
+        || (resource != null && isProvider() && existing().therapistId == myProviderId() && existing().therapistId != 'admin_review')
       );
       allow list: if isSignedIn() && (
         isAdmin()
         || resource.data.clientId == request.auth.uid
-        || (isProvider() && resource.data.therapistId != 'admin_review')
+        || (isProvider() && resource.data.therapistId == myProviderId() && resource.data.therapistId != 'admin_review')
       );
       allow create: if isSignedIn()
         && isNotBlocked()
@@ -371,7 +389,7 @@ service cloud.firestore {
         && (
           isAdmin()
           || existing().clientId == request.auth.uid
-          || (isProvider() && existing().therapistId != 'admin_review')
+          || (isProvider() && existing().therapistId == myProviderId() && existing().therapistId != 'admin_review')
         )
         && incoming().conversationId == existing().conversationId
         && incoming().clientId == existing().clientId
@@ -387,12 +405,12 @@ service cloud.firestore {
         allow get: if isSignedIn() && isValidId(convId) && isValidId(msgId) && (
           isAdmin()
           || get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid
-          || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
+          || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId == myProviderId() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
         );
         allow list: if isSignedIn() && isValidId(convId) && (
           isAdmin()
           || get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid
-          || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
+          || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId == myProviderId() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
         );
         allow create: if isSignedIn() && isNotBlocked() && isValidId(convId) && isValidId(msgId)
           && isValidMessage(incoming())
@@ -401,7 +419,7 @@ service cloud.firestore {
             (incoming().role == 'system' && incoming().senderId == 'system' && (
               isAdmin()
               || get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid
-              || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
+              || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId == myProviderId() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
             ))
             || (
               incoming().senderId == request.auth.uid
@@ -409,7 +427,7 @@ service cloud.firestore {
                 (incoming().role == 'client' && get(/databases/$(database)/documents/conversations/$(convId)).data.clientId == request.auth.uid)
                 || (incoming().role == 'therapist' && (
                   isAdmin()
-                  || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
+                  || (isProvider() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId == myProviderId() && get(/databases/$(database)/documents/conversations/$(convId)).data.therapistId != 'admin_review')
                 ))
               )
             )

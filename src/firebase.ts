@@ -1,12 +1,16 @@
-import { initializeApp } from 'firebase/app';
+import { getApps, initializeApp } from 'firebase/app';
 import {
+  EmailAuthProvider,
   GoogleAuthProvider,
   User,
   createUserWithEmailAndPassword,
   getAuth,
+  reauthenticateWithCredential,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updatePassword,
   updateProfile,
 } from 'firebase/auth';
 import {
@@ -311,7 +315,6 @@ export async function updateUserProfile(
     email: string;
     phone: string;
     city: string;
-    therapistId?: string;
   }
 ): Promise<void> {
   const path = `users/${uid}`;
@@ -323,13 +326,111 @@ export async function updateUserProfile(
     city: updates.city.trim().slice(0, 40) || 'Dar es Salaam',
     updatedAt: serverTimestamp(),
   };
-  if (typeof updates.therapistId === 'string') {
-    clean.therapistId = updates.therapistId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  }
   try {
     await updateDoc(ref, clean);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function adminAssignProviderTherapistId(
+  targetUserId: string,
+  therapistId: string
+): Promise<void> {
+  const cleanId = therapistId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const path = `users/${targetUserId}`;
+  try {
+    await updateDoc(doc(db, 'users', targetUserId), {
+      therapistId: cleanId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function sendProviderPasswordReset(email: string): Promise<void> {
+  const clean = email.trim();
+  if (!clean) {
+    throw new Error('Weka barua pepe ya fundi.');
+  }
+  await sendPasswordResetEmail(auth, clean);
+}
+
+export async function changeMyProviderPassword(
+  currentPassword: string,
+  newPassword: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.email) {
+    throw new Error('Akaunti hii haina barua pepe ya kubadili password.');
+  }
+  if (newPassword.trim().length < 6) {
+    throw new Error('Password mpya lazima iwe na angalau herufi 6.');
+  }
+  const cred = EmailAuthProvider.credential(user.email, currentPassword);
+  await reauthenticateWithCredential(user, cred);
+  await updatePassword(user, newPassword);
+}
+
+function getProvisionerApp() {
+  const existing = getApps().find((a) => a.name === 'providerProvisioner');
+  return existing || initializeApp(firebaseConfig, 'providerProvisioner');
+}
+
+export async function provisionProviderAccountByAdmin(input: {
+  name: string;
+  email: string;
+  phone: string;
+  city: string;
+  password: string;
+  linkedTherapistId?: string;
+}): Promise<{ userId: string; email: string; therapistId: string }> {
+  const cleanEmail = input.email.trim().toLowerCase();
+  const cleanName = input.name.trim().slice(0, 60);
+  const cleanPhone = input.phone.trim().slice(0, 24);
+  const cleanCity = input.city.trim().slice(0, 40) || 'Dar es Salaam';
+  if (!cleanEmail || !cleanEmail.includes('@')) {
+    throw new Error('Weka barua pepe sahihi ya fundi.');
+  }
+  if (input.password.length < 6) {
+    throw new Error('Password ya fundi lazima iwe na angalau herufi 6.');
+  }
+  if (cleanName.length < 2) {
+    throw new Error('Weka jina kamili la fundi.');
+  }
+
+  const provApp = getProvisionerApp();
+  const provAuth = getAuth(provApp);
+  const provDb = getFirestore(provApp, firebaseConfig.firestoreDatabaseId);
+  try {
+    const cred = await createUserWithEmailAndPassword(provAuth, cleanEmail, input.password);
+    const uid = cred.user.uid;
+    await updateProfile(cred.user, { displayName: cleanName });
+    // Owner create rule allows therapistId == '' or uid; Admin then links custom therapistId if specified
+    await setDoc(doc(provDb, 'users', uid), {
+      userId: uid,
+      name: cleanName,
+      email: cleanEmail,
+      phone: cleanPhone,
+      city: cleanCity,
+      role: 'therapist',
+      therapistId: uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await signOut(provAuth);
+
+    const requestedLink = (input.linkedTherapistId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    const finalTherapistId = requestedLink || uid;
+    if (requestedLink && requestedLink !== uid) {
+      await adminAssignProviderTherapistId(uid, requestedLink);
+    }
+
+    return { userId: uid, email: cleanEmail, therapistId: finalTherapistId };
+  } catch (err) {
+    await signOut(provAuth).catch(() => {});
+    throw err;
   }
 }
 
@@ -559,6 +660,32 @@ export function subscribeAllBookingsForAdmin(
   );
 }
 
+export function subscribeProviderBookings(
+  providerId: string,
+  onUpdate: (bookings: Booking[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeId = providerId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const q = query(
+    collection(db, 'bookings'),
+    where('therapistId', '==', safeId),
+    limit(150)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapBookingDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('Provider bookings subscription error:', err);
+      onError?.(err);
+    }
+  );
+}
+
 export async function updateBookingStatus(
   bookingId: string,
   status: BookingStatus
@@ -643,6 +770,32 @@ export function subscribeAllReviewsForAdmin(
     },
     (err) => {
       console.error('Admin reviews subscription error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeProviderReviews(
+  providerId: string,
+  onUpdate: (reviews: Review[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const safeId = providerId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const q = query(
+    collection(db, 'reviews'),
+    where('therapistId', '==', safeId),
+    limit(100)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => mapReviewDoc(d.id, d.data() as Record<string, unknown>))
+        .sort((a, b) => b.createdAtMs - a.createdAtMs);
+      onUpdate(list);
+    },
+    (err) => {
+      console.error('Provider reviews subscription error:', err);
       onError?.(err);
     }
   );
@@ -1024,12 +1177,14 @@ export function subscribeConversationMessages(
 }
 
 export function subscribeProviderConversations(
+  providerId: string,
   onUpdate: (conversations: Conversation[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
+  const safeId = providerId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const q = query(
     collection(db, 'conversations'),
-    where('therapistId', '!=', ADMIN_REVIEW_THERAPIST_ID),
+    where('therapistId', '==', safeId),
     limit(100)
   );
   return onSnapshot(
@@ -1037,6 +1192,7 @@ export function subscribeProviderConversations(
     (snap) => {
       const list = snap.docs
         .map((d) => mapConversationDoc(d.id, d.data() as Record<string, unknown>))
+        .filter((c) => c.therapistId === safeId && c.therapistId !== ADMIN_REVIEW_THERAPIST_ID)
         .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
       onUpdate(list);
     },

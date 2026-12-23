@@ -46,9 +46,9 @@ const ROLE_META: Record<
     accent: 'text-emerald-400',
   },
   provider: {
-    badge: 'Mtoa Huduma / Fundi',
+    badge: 'Mtoa Huduma / Fundi · Binafsi',
     subtitle:
-      'Fungua akaunti au ingia kuona ujumbe wa wateja wote waliokutafuta na kusimamia miadi yako.',
+      'Ingia kwa Email na Password yako pekee (mfano: eva@massacare.co.tz) kuona booking, wateja, chat, na mapato yako binafsi.',
     accent: 'text-[#D4AF37]',
   },
   admin: {
@@ -63,8 +63,13 @@ export const MassaCareAuth: React.FC<MassaCareAuthProps> = ({
   onPendingSignup,
   onBack,
 }) => {
-  const [authMethod, setAuthMethod] = useState<'phone' | 'email'>('phone');
-  const [mode, setMode] = useState<'login' | 'register'>('register');
+  const isProviderAuth = selectedRole === 'provider';
+  const [authMethod, setAuthMethod] = useState<'phone' | 'email'>(
+    isProviderAuth ? 'email' : 'phone'
+  );
+  const [mode, setMode] = useState<'login' | 'register'>(
+    isProviderAuth ? 'login' : 'register'
+  );
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -265,39 +270,41 @@ export const MassaCareAuth: React.FC<MassaCareAuthProps> = ({
           </button>
         </div>
 
-        {/* Auth Method Toggle: Phone Number vs Email */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMethod('phone');
-              setError(null);
-            }}
-            className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              authMethod === 'phone'
-                ? 'bg-[#0a5c3a] border-[#D4AF37] text-white'
-                : 'bg-[#1a1a1a] border-zinc-700 text-zinc-300 hover:border-zinc-500'
-            }`}
-          >
-            <Phone className="w-3.5 h-3.5" />
-            <span>Namba ya Simu</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setAuthMethod('email');
-              setError(null);
-            }}
-            className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
-              authMethod === 'email'
-                ? 'bg-[#0a5c3a] border-[#D4AF37] text-white'
-                : 'bg-[#1a1a1a] border-zinc-700 text-zinc-300 hover:border-zinc-500'
-            }`}
-          >
-            <Mail className="w-3.5 h-3.5" />
-            <span>Barua Pepe</span>
-          </button>
-        </div>
+        {/* Auth Method Toggle: Phone Number vs Email (hidden for providers — Email + Password only) */}
+        {!isProviderAuth && (
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMethod('phone');
+                setError(null);
+              }}
+              className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                authMethod === 'phone'
+                  ? 'bg-[#0a5c3a] border-[#D4AF37] text-white'
+                  : 'bg-[#1a1a1a] border-zinc-700 text-zinc-300 hover:border-zinc-500'
+              }`}
+            >
+              <Phone className="w-3.5 h-3.5" />
+              <span>Namba ya Simu</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMethod('email');
+                setError(null);
+              }}
+              className={`min-h-[42px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                authMethod === 'email'
+                  ? 'bg-[#0a5c3a] border-[#D4AF37] text-white'
+                  : 'bg-[#1a1a1a] border-zinc-700 text-zinc-300 hover:border-zinc-500'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>Barua Pepe</span>
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-3">
           {mode === 'register' && (
@@ -321,7 +328,7 @@ export const MassaCareAuth: React.FC<MassaCareAuthProps> = ({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="jina@mfano.co.tz"
+                placeholder={isProviderAuth ? 'eva@massacare.co.tz' : 'jina@mfano.co.tz'}
                 autoComplete="email"
                 className="w-full min-h-[46px] px-3.5 bg-[#1a1a1a] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
               />
@@ -435,21 +442,25 @@ export const MassaCareAuth: React.FC<MassaCareAuthProps> = ({
           </button>
         </form>
 
-        <div className="flex items-center gap-3 text-[11px] uppercase tracking-widest text-zinc-500">
-          <div className="h-px flex-1 bg-zinc-800" />
-          <span>au tumia Google</span>
-          <div className="h-px flex-1 bg-zinc-800" />
-        </div>
+        {!isProviderAuth && (
+          <>
+            <div className="flex items-center gap-3 text-[11px] uppercase tracking-widest text-zinc-500">
+              <div className="h-px flex-1 bg-zinc-800" />
+              <span>au tumia Google</span>
+              <div className="h-px flex-1 bg-zinc-800" />
+            </div>
 
-        <button
-          type="button"
-          onClick={handleGoogle}
-          disabled={loading}
-          className="w-full min-h-[48px] disabled:opacity-60 font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2.5 cursor-pointer bg-[#1c1c1c] hover:bg-[#262626] border border-zinc-700 text-white"
-        >
-          <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
-          <span>Endelea na Google</span>
-        </button>
+            <button
+              type="button"
+              onClick={handleGoogle}
+              disabled={loading}
+              className="w-full min-h-[48px] disabled:opacity-60 font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2.5 cursor-pointer bg-[#1c1c1c] hover:bg-[#262626] border border-zinc-700 text-white"
+            >
+              <ShieldCheck className="w-4 h-4 text-[#D4AF37]" />
+              <span>Endelea na Google</span>
+            </button>
+          </>
+        )}
 
         {error && (
           <div className="space-y-2 text-xs text-amber-200 bg-amber-950/55 border border-amber-500/45 rounded-xl p-3.5">

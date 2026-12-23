@@ -380,7 +380,6 @@ export const ProviderProfileSetup: React.FC<ProviderProfileSetupProps> = ({
           email: account.email,
           phone: privatePhone.trim().slice(0, 24),
           city,
-          therapistId: account.userId,
         });
       } catch {
         // non-blocking

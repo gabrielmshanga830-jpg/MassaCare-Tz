@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { formatTsh, THERAPISTS } from '../data/therapists';
+import { CITIES, formatTsh, THERAPISTS } from '../data/therapists';
 import {
+  adminAssignProviderTherapistId,
   adminDeleteProviderProfile,
   adminReviewProviderProfile,
   deleteBooking,
@@ -13,8 +14,10 @@ import {
   listAllReviews,
   listAllUsers,
   listProviderPhotos,
+  provisionProviderAccountByAdmin,
   saveAppConfig,
   sendConversationMessage,
+  sendProviderPasswordReset,
   setUserBlockedStatus,
   subscribeAllBookingsForAdmin,
   subscribeAllConversationsForAdmin,
@@ -58,6 +61,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Link2,
   Lock,
   LogOut,
   MessageSquare,
@@ -70,6 +74,7 @@ import {
   Star,
   Trash2,
   UserCheck,
+  UserPlus,
   Users,
   X,
   XCircle,
@@ -150,6 +155,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [blockingTarget, setBlockingTarget] = useState<UserProfile | null>(null);
   const [blockReason, setBlockReason] = useState('');
   const [savingBlock, setSavingBlock] = useState(false);
+
+  const [provName, setProvName] = useState('');
+  const [provEmail, setProvEmail] = useState('');
+  const [provPhone, setProvPhone] = useState('');
+  const [provCity, setProvCity] = useState<string>(CITIES[0] || 'Dar es Salaam');
+  const [provPass, setProvPass] = useState('');
+  const [provLinkId, setProvLinkId] = useState('');
+  const [showProvPass, setShowProvPass] = useState(false);
+  const [creatingProv, setCreatingProv] = useState(false);
+  const [provFormMsg, setProvFormMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [resettingUid, setResettingUid] = useState<string | null>(null);
+  const [linkingTarget, setLinkingTarget] = useState<UserProfile | null>(null);
+  const [linkingId, setLinkingId] = useState('');
+  const [savingLink, setSavingLink] = useState(false);
 
   const [streamErrors, setStreamErrors] = useState<Record<string, string>>({});
 
@@ -520,6 +539,99 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       onNotify(`${target.name} amefunguliwa (Unblocked).`);
     } catch {
       onNotify('Imeshindikana kumfungulia mtumiaji huyu.');
+    }
+  };
+
+  const handleCreateProviderAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProvFormMsg(null);
+    if (provName.trim().length < 2) {
+      setProvFormMsg({ ok: false, text: 'Weka jina kamili la fundi.' });
+      return;
+    }
+    if (!provEmail.trim().includes('@')) {
+      setProvFormMsg({ ok: false, text: 'Weka barua pepe sahihi (mf. eva@massacare.co.tz).' });
+      return;
+    }
+    if (provPass.length < 6) {
+      setProvFormMsg({ ok: false, text: 'Password lazima iwe na angalau herufi 6.' });
+      return;
+    }
+    setCreatingProv(true);
+    try {
+      const created = await provisionProviderAccountByAdmin({
+        name: provName,
+        email: provEmail,
+        phone: provPhone,
+        city: provCity,
+        password: provPass,
+        linkedTherapistId: provLinkId.trim() || undefined,
+      });
+      setProvFormMsg({
+        ok: true,
+        text: `Akaunti ya ${created.email} imeundwa! ID: ${created.therapistId}. Fundi anaweza kuingia kwa barua pepe na password hii.`,
+      });
+      setProvName('');
+      setProvEmail('');
+      setProvPhone('');
+      setProvPass('');
+      setProvLinkId('');
+      onNotify(`Akaunti ya fundi ${created.email} imeundwa.`);
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      const msg =
+        code === 'auth/email-already-in-use'
+          ? 'Barua pepe hii tayari inatumika. Tumia kitufe cha Reset Password kwenye orodha.'
+          : code === 'auth/invalid-email'
+          ? 'Barua pepe si sahihi.'
+          : code === 'auth/weak-password'
+          ? 'Password ni dhaifu. Tumia angalau herufi 6.'
+          : err?.message || 'Imeshindikana kuunda akaunti ya fundi.';
+      setProvFormMsg({ ok: false, text: msg });
+    } finally {
+      setCreatingProv(false);
+    }
+  };
+
+  const handleSendProviderReset = async (target: UserProfile) => {
+    if (!target.email) {
+      onNotify('Fundi huyu hana barua pepe iliyosajiliwa.');
+      return;
+    }
+    setResettingUid(target.userId);
+    try {
+      await sendProviderPasswordReset(target.email);
+      onNotify(`Kiungo cha kubadili password kimetumwa kwa ${target.email}.`);
+    } catch {
+      onNotify('Imeshindikana kutuma kiungo cha kubadili password.');
+    } finally {
+      setResettingUid(null);
+    }
+  };
+
+  const handleSaveProviderLink = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!linkingTarget) return;
+    const cleanId = linkingId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    if (!cleanId) {
+      onNotify('Weka ID sahihi ya fundi.');
+      return;
+    }
+    setSavingLink(true);
+    try {
+      await adminAssignProviderTherapistId(linkingTarget.userId, cleanId);
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.userId === linkingTarget.userId ? { ...u, therapistId: cleanId } : u
+        )
+      );
+      onNotify(`ID ya ${linkingTarget.name} imesasishwa kuwa: ${cleanId}.`);
+      setLinkingTarget(null);
+      setLinkingId('');
+    } catch {
+      onNotify('Imeshindikana kubadili ID ya fundi.');
+    } finally {
+      setSavingLink(false);
     }
   };
 
@@ -1374,6 +1486,124 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </div>
             </div>
 
+            {/* ADMIN: PROVISION NEW FUNDI EMAIL + PASSWORD ACCOUNT */}
+            <form
+              onSubmit={handleCreateProviderAccount}
+              className="bg-[#1a1a1a] border border-[#D4AF37]/30 rounded-2xl p-4 sm:p-5 space-y-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <UserPlus className="w-4 h-4 text-[#D4AF37]" />
+                  <h3 className="text-sm font-semibold text-white">
+                    Unda Akaunti ya Fundi (Email + Password)
+                  </h3>
+                </div>
+                <span className="text-[11px] text-zinc-400">
+                  Admin hatolewi nje anapomuunda fundi
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                <input
+                  type="text"
+                  value={provName}
+                  onChange={(e) => setProvName(e.target.value)}
+                  placeholder="Jina la fundi (mf. Eva M.)"
+                  className="min-h-[40px] px-3 bg-[#101010] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-xs text-white placeholder:text-zinc-500"
+                  maxLength={60}
+                />
+                <input
+                  type="email"
+                  value={provEmail}
+                  onChange={(e) => setProvEmail(e.target.value)}
+                  placeholder="eva@massacare.co.tz"
+                  className="min-h-[40px] px-3 bg-[#101010] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-xs text-white placeholder:text-zinc-500"
+                />
+                <div className="relative">
+                  <input
+                    type={showProvPass ? 'text' : 'password'}
+                    value={provPass}
+                    onChange={(e) => setProvPass(e.target.value)}
+                    placeholder="Password (herufi 6+)"
+                    autoComplete="new-password"
+                    className="w-full min-h-[40px] pl-3 pr-9 bg-[#101010] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-xs text-white placeholder:text-zinc-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowProvPass((s) => !s)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white cursor-pointer"
+                    aria-label={showProvPass ? 'Ficha password' : 'Onyesha password'}
+                  >
+                    {showProvPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+                <input
+                  type="tel"
+                  value={provPhone}
+                  onChange={(e) => setProvPhone(e.target.value)}
+                  placeholder="Simu (hiari, mf. 0712...)"
+                  className="min-h-[40px] px-3 bg-[#101010] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-xs text-white placeholder:text-zinc-500"
+                />
+                <select
+                  value={provCity}
+                  onChange={(e) => setProvCity(e.target.value)}
+                  className="min-h-[40px] px-3 bg-[#101010] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-xs text-white"
+                >
+                  {CITIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="text"
+                  list="therapist-id-suggestions"
+                  value={provLinkId}
+                  onChange={(e) => setProvLinkId(e.target.value)}
+                  placeholder="Unganisha ID (hiari, mf. amira-hassan)"
+                  className="min-h-[40px] px-3 bg-[#101010] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-xs text-white placeholder:text-zinc-500"
+                />
+              </div>
+              <datalist id="therapist-id-suggestions">
+                {THERAPISTS.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+                {providerApps.map((p) => (
+                  <option key={p.userId} value={p.userId}>
+                    {p.name}
+                  </option>
+                ))}
+              </datalist>
+
+              {provFormMsg && (
+                <p
+                  className={`text-xs rounded-xl px-3 py-2 border ${
+                    provFormMsg.ok
+                      ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-200'
+                      : 'bg-red-950/50 border-red-700/60 text-red-200'
+                  }`}
+                >
+                  {provFormMsg.text}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] text-zinc-500">
+                  Kwa fundi aliyepo tayari, tumia kitufe cha <span className="text-zinc-300">Reset Password</span> kumtumia kiungo cha kubadili password yake.
+                </p>
+                <button
+                  type="submit"
+                  disabled={creatingProv}
+                  className="px-4 min-h-[38px] bg-[#0a5c3a] hover:bg-[#0d754a] disabled:opacity-60 border border-[#D4AF37]/60 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{creatingProv ? 'Inaunda...' : 'Unda Akaunti'}</span>
+                </button>
+              </div>
+            </form>
+
             <div className="bg-[#1a1a1a] border border-zinc-800 rounded-2xl overflow-hidden">
               {filteredUsers.length === 0 ? (
                 <div className="p-8 text-center text-sm text-zinc-400">
@@ -1404,6 +1634,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             >
                               {u.role === 'therapist' ? 'Mtoa Huduma' : 'Mteja'}
                             </span>
+                            {u.role === 'therapist' && u.therapistId && (
+                              <span className="px-2 py-0.5 text-[10px] font-mono-num bg-zinc-900 border border-[#D4AF37]/40 text-[#D4AF37] rounded">
+                                ID: {u.therapistId}
+                              </span>
+                            )}
                             {u.blocked && (
                               <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-red-600 text-white rounded">
                                 AMEZUIWA
@@ -1421,28 +1656,58 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         </div>
 
                         {!isOwnerAccount && (
-                          u.blocked ? (
-                            <button
-                              type="button"
-                              onClick={() => void handleUnblockUser(u)}
-                              className="px-3.5 min-h-[38px] bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                            >
-                              <UserCheck className="w-3.5 h-3.5" />
-                              <span>Fungua (Unblock)</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setBlockingTarget(u);
-                                setBlockReason('');
-                              }}
-                              className="px-3.5 min-h-[38px] bg-red-700 hover:bg-red-600 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-                            >
-                              <Ban className="w-3.5 h-3.5" />
-                              <span>Zuia (Block)</span>
-                            </button>
-                          )
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {u.role === 'therapist' && (
+                              <>
+                                {u.email && (
+                                  <button
+                                    type="button"
+                                    disabled={resettingUid === u.userId}
+                                    onClick={() => void handleSendProviderReset(u)}
+                                    className="px-3 min-h-[36px] bg-zinc-800 hover:bg-zinc-700 disabled:opacity-60 border border-zinc-700 text-zinc-100 text-[11px] font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <KeyRound className="w-3.5 h-3.5 text-[#D4AF37]" />
+                                    <span>
+                                      {resettingUid === u.userId ? 'Inatuma...' : 'Reset Password'}
+                                    </span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setLinkingTarget(u);
+                                    setLinkingId(u.therapistId || u.userId);
+                                  }}
+                                  className="px-3 min-h-[36px] bg-zinc-800 hover:bg-zinc-700 border border-[#D4AF37]/40 text-[#D4AF37] text-[11px] font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Link2 className="w-3.5 h-3.5" />
+                                  <span>Link ID</span>
+                                </button>
+                              </>
+                            )}
+                            {u.blocked ? (
+                              <button
+                                type="button"
+                                onClick={() => void handleUnblockUser(u)}
+                                className="px-3.5 min-h-[36px] bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <UserCheck className="w-3.5 h-3.5" />
+                                <span>Fungua (Unblock)</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBlockingTarget(u);
+                                  setBlockReason('');
+                                }}
+                                className="px-3.5 min-h-[36px] bg-red-700 hover:bg-red-600 text-white text-xs font-semibold rounded-xl inline-flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>Zuia (Block)</span>
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     );
@@ -1952,6 +2217,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </button>
             </div>
           </div>
+        </div>
+      )}
+      {/* ADMIN LINK THERAPIST ID MODAL */}
+      {linkingTarget && (
+        <div
+          className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleSaveProviderLink}
+            className="w-full max-w-sm bg-[#161616] border border-[#D4AF37]/50 rounded-2xl p-5 space-y-4 shadow-2xl"
+          >
+            <div className="space-y-1">
+              <h3 className="font-serif-brand text-2xl font-semibold text-white">
+                Unganisha ID ya {linkingTarget.name}
+              </h3>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Fundi ataona booking, wateja, chat, na mapato ya ID hii pekee. Hawezi kuibadilisha mwenyewe.
+              </p>
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs text-zinc-300">Therapist ID</label>
+              <input
+                type="text"
+                list="therapist-id-suggestions"
+                value={linkingId}
+                onChange={(e) => setLinkingId(e.target.value)}
+                placeholder="Mfano: amira-hassan"
+                className="w-full min-h-[42px] px-3 bg-[#101010] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-xs font-mono-num text-white"
+              />
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkingTarget(null);
+                  setLinkingId('');
+                }}
+                className="flex-1 min-h-[42px] bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold rounded-xl cursor-pointer"
+              >
+                Ghairi
+              </button>
+              <button
+                type="submit"
+                disabled={savingLink}
+                className="flex-1 min-h-[42px] bg-[#0a5c3a] hover:bg-[#0d754a] disabled:opacity-60 border border-[#D4AF37]/60 text-white text-xs font-bold rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>{savingLink ? 'Inahifadhi...' : 'Hifadhi ID'}</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>
