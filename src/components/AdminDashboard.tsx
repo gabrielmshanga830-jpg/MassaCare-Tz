@@ -39,6 +39,10 @@ import {
 } from '../types/massacare';
 import { parseExtraServicesNote } from '../utils/providerMapper';
 import {
+  changeLocalAdminPasscode,
+  createLocalAdminSessionToken,
+} from '../utils/adminPasscode';
+import {
   AlertTriangle,
   ArrowLeftRight,
   BadgeCheck,
@@ -373,8 +377,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const handleChangeAdminPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentPass || newPass.trim().length < 8) {
-      onNotify('Password mpya lazima iwe na angalau herufi 8.');
+    if (!currentPass.trim()) {
+      onNotify('Tafadhali weka password ya sasa.');
+      return;
+    }
+    if (newPass.trim().length < 6) {
+      onNotify('Password mpya lazima iwe na angalau herufi au tarakimu 6.');
       return;
     }
     if (newPass !== confirmNewPass) {
@@ -383,35 +391,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
     setChangingPass(true);
     try {
-      const res = await fetch('/api/admin/change-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          currentPassword: currentPass,
-          newPassword: newPass.trim(),
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        token?: string;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        onNotify(data.error || 'Imeshindikana kubadili password ya Admin.');
+      const result = await changeLocalAdminPasscode(currentPass, newPass);
+      if (!result.ok) {
+        onNotify(result.error || 'Imeshindikana kubadili password ya Admin.');
         return;
       }
-      if (data.token) {
-        onTokenRefreshed(data.token);
-      }
+      onTokenRefreshed(createLocalAdminSessionToken());
       setCurrentPass('');
       setNewPass('');
       setConfirmNewPass('');
-      onNotify('Password ya Admin imebadilishwa salama!');
-    } catch {
-      onNotify('Tatizo la mtandao wakati wa kubadili password.');
+      onNotify('Password ya Admin imebadilishwa na kuhifadhiwa!');
     } finally {
       setChangingPass(false);
     }
@@ -1658,46 +1647,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <span>Usalama wa Password ya Admin</span>
               </div>
 
-              {adminLockSource === 'env' ? (
-                <p className="text-xs text-zinc-400 leading-relaxed">
-                  Password ya Admin inasimamiwa na secret ya server (<code>ADMIN_PASSCODE</code>). Ili kuibadili, sasisha secret hiyo kwenye mipangilio ya mradi.
-                </p>
-              ) : (
-                <form onSubmit={handleChangeAdminPassword} className="space-y-3 max-w-md">
-                  <input
-                    type="password"
-                    value={currentPass}
-                    onChange={(e) => setCurrentPass(e.target.value)}
-                    placeholder="Password ya sasa"
-                    autoComplete="current-password"
-                    className="w-full min-h-[44px] px-3.5 bg-[#121212] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
-                  />
-                  <input
-                    type="password"
-                    value={newPass}
-                    onChange={(e) => setNewPass(e.target.value)}
-                    placeholder="Password mpya (angalau herufi 8)"
-                    autoComplete="new-password"
-                    className="w-full min-h-[44px] px-3.5 bg-[#121212] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
-                  />
-                  <input
-                    type="password"
-                    value={confirmNewPass}
-                    onChange={(e) => setConfirmNewPass(e.target.value)}
-                    placeholder="Thibitisha password mpya"
-                    autoComplete="new-password"
-                    className="w-full min-h-[44px] px-3.5 bg-[#121212] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={changingPass}
-                    className="px-5 min-h-[44px] bg-[#D4AF37] hover:bg-[#e1be4e] disabled:opacity-60 text-[#0d0d0d] font-bold text-xs rounded-xl inline-flex items-center gap-2 cursor-pointer"
-                  >
-                    <KeyRound className="w-4 h-4" />
-                    <span>{changingPass ? 'Inabadili...' : 'Badili Password ya Admin'}</span>
-                  </button>
-                </form>
-              )}
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                Password hii inakaguliwa ndani ya App moja kwa moja kwenye kifaa hiki bila tatizo la mtandao. Tunashauri utumie password ndefu yenye angalau herufi 8.
+              </p>
+              <form onSubmit={handleChangeAdminPassword} className="space-y-3 max-w-md">
+                <input
+                  type="password"
+                  value={currentPass}
+                  onChange={(e) => setCurrentPass(e.target.value)}
+                  placeholder="Password ya sasa"
+                  autoComplete="current-password"
+                  className="w-full min-h-[44px] px-3.5 bg-[#121212] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
+                />
+                <input
+                  type="password"
+                  value={newPass}
+                  onChange={(e) => setNewPass(e.target.value)}
+                  placeholder="Password mpya (angalau herufi 6)"
+                  autoComplete="new-password"
+                  className="w-full min-h-[44px] px-3.5 bg-[#121212] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
+                />
+                <input
+                  type="password"
+                  value={confirmNewPass}
+                  onChange={(e) => setConfirmNewPass(e.target.value)}
+                  placeholder="Thibitisha password mpya"
+                  autoComplete="new-password"
+                  className="w-full min-h-[44px] px-3.5 bg-[#121212] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
+                />
+                <button
+                  type="submit"
+                  disabled={changingPass}
+                  className="px-5 min-h-[44px] bg-[#D4AF37] hover:bg-[#e1be4e] disabled:opacity-60 text-[#0d0d0d] font-bold text-xs rounded-xl inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{changingPass ? 'Inabadili...' : 'Badili Password ya Admin'}</span>
+                </button>
+              </form>
             </div>
           </div>
         )}

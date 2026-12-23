@@ -3,6 +3,11 @@ import { HERO_SPA_IMAGE } from '../data/therapists';
 import { loginWithGoogle, logoutFirebase } from '../firebase';
 import { ADMIN_EMAIL } from '../types/massacare';
 import {
+  createLocalAdminSessionToken,
+  isCustomLocalAdminPasscodeSet,
+  verifyLocalAdminPasscode,
+} from '../utils/adminPasscode';
+import {
   AlertCircle,
   CheckCircle2,
   Eye,
@@ -22,7 +27,8 @@ interface AdminPasswordGateProps {
   onUnlocked: (token: string, source: 'env' | 'setup') => void;
 }
 
-type LockSource = 'env' | 'setup' | 'none';
+const MAX_ATTEMPTS = 5;
+const COOLDOWN_MS = 30_000;
 
 export const AdminPasswordGate: React.FC<AdminPasswordGateProps> = ({
   hasAuthUser,
@@ -31,54 +37,27 @@ export const AdminPasswordGate: React.FC<AdminPasswordGateProps> = ({
   onBack,
   onUnlocked,
 }) => {
-  const [checking, setChecking] = useState(true);
-  const [configured, setConfigured] = useState<boolean>(true);
-  const [lockSource, setLockSource] = useState<LockSource>('none');
-
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
 
   const [passwordVerified, setPasswordVerified] = useState(false);
   const [verifiedToken, setVerifiedToken] = useState<string | null>(null);
 
+  const [attempts, setAttempts] = useState(0);
+  const [lockedUntil, setLockedUntil] = useState(0);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
 
-  useEffect(() => {
-    let active = true;
-    const checkStatus = async () => {
-      setChecking(true);
-      try {
-        const res = await fetch('/api/admin/status');
-        const data = (await res.json()) as {
-          ok?: boolean;
-          configured?: boolean;
-          source?: LockSource;
-        };
-        if (!active) return;
-        setConfigured(Boolean(data.configured));
-        setLockSource(data.source || 'none');
-      } catch {
-        if (!active) return;
-        setError('Imeshindikana kuwasiliana na server. Jaribu tena.');
-      } finally {
-        if (active) setChecking(false);
-      }
-    };
-    void checkStatus();
-    return () => {
-      active = false;
-    };
-  }, []);
+  const hasCustomPasscode = isCustomLocalAdminPasscodeSet();
 
-  // Once both server password token AND verified owner Firebase session are ready, enter Admin
+  // Once both local Admin password AND verified owner Firebase session are ready, enter Admin
   useEffect(() => {
     if (passwordVerified && verifiedToken && isAuthorizedAdmin) {
-      onUnlocked(verifiedToken, lockSource === 'env' ? 'env' : 'setup');
+      onUnlocked(verifiedToken, 'setup');
     }
-  }, [passwordVerified, verifiedToken, isAuthorizedAdmin, lockSource, onUnlocked]);
+  }, [passwordVerified, verifiedToken, isAuthorizedAdmin, onUnlocked]);
 
   const handleGoogleSignIn = async () => {
     setError(null);
@@ -97,96 +76,57 @@ export const AdminPasswordGate: React.FC<AdminPasswordGateProps> = ({
     }
   };
 
-  const handleSetupPassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setInfo(null);
-    if (!isAuthorizedAdmin) {
-      setError(`Tafadhali ingia kwanza na akaunti ya mmiliki (${ADMIN_EMAIL}).`);
-      return;
-    }
-    if (password.trim().length < 8) {
-      setError('Password ya Admin lazima iwe na angalau herufi 8.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError('Password hazifanani. Hakikisha umeandika sawa pande zote mbili.');
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await fetch('/api/admin/setup', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: password.trim() }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        token?: string;
-        source?: LockSource;
-        error?: string;
-      };
-      if (!res.ok || !data.ok || !data.token) {
-        if (res.status === 409) {
-          setConfigured(true);
-        }
-        setError(data.error || 'Imeshindikana kuweka password ya Admin.');
-        return;
-      }
-      setConfigured(true);
-      setLockSource(data.source || 'setup');
-      setPassword('');
-      setConfirmPassword('');
-      setVerifiedToken(data.token);
-      setPasswordVerified(true);
-      setInfo('Password ya Admin imefungwa salama! Sasa sehemu ya Admin itadai password kila mara.');
-    } catch {
-      setError('Tatizo la mtandao. Tafadhali jaribu tena.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
   const handleVerifyPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setInfo(null);
-    if (!password) {
+
+    const now = Date.now();
+    if (lockedUntil > now) {
+      const secs = Math.ceil((lockedUntil - now) / 1000);
+      setError(`Umejaribu vibaya mara nyingi. Subiri sekunde ${secs} ujaribu tena.`);
+      return;
+    }
+
+    if (!password.trim()) {
       setError('Tafadhali weka password ya Admin.');
       return;
     }
 
     setSubmitting(true);
     try {
-      const res = await fetch('/api/admin/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        token?: string;
-        needsSetup?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok || !data.token) {
-        if (data.needsSetup) {
-          setConfigured(false);
+      const valid = await verifyLocalAdminPasscode(password);
+      if (!valid) {
+        const nextAttempts = attempts + 1;
+        if (nextAttempts >= MAX_ATTEMPTS) {
+          setAttempts(0);
+          setLockedUntil(Date.now() + COOLDOWN_MS);
+          setError('Password si sahihi mara 5. Subiri sekunde 30 kisha jaribu tena.');
+        } else {
+          setAttempts(nextAttempts);
+          setError(
+            `Password ya Admin si sahihi. Majaribio yaliyobaki: ${
+              MAX_ATTEMPTS - nextAttempts
+            }.`
+          );
         }
-        setError(data.error || 'Password ya Admin si sahihi.');
         return;
       }
+
+      const token = createLocalAdminSessionToken();
+      setAttempts(0);
+      setLockedUntil(0);
       setPassword('');
-      setVerifiedToken(data.token);
+      setVerifiedToken(token);
       setPasswordVerified(true);
+
       if (isAuthorizedAdmin) {
-        onUnlocked(data.token, lockSource === 'env' ? 'env' : 'setup');
+        onUnlocked(token, 'setup');
       } else {
-        setInfo('Password ni sahihi! Hatua ya mwisho: thibitisha akaunti yako ya mmiliki na Google.');
+        setInfo(
+          `Password ni sahihi! Sasa thibitisha akaunti ya mmiliki (${ADMIN_EMAIL}) na Google ili database ifunguke.`
+        );
       }
-    } catch {
-      setError('Tatizo la mtandao. Tafadhali jaribu tena.');
     } finally {
       setSubmitting(false);
     }
@@ -214,28 +154,20 @@ export const AdminPasswordGate: React.FC<AdminPasswordGateProps> = ({
             MassaCare <span className="text-[#D4AF37]">Tz</span> Admin
           </h1>
           <p className="text-xs text-zinc-400 leading-relaxed">
-            {checking
-              ? 'Inakagua hali ya usalama wa Admin...'
-              : !configured
-                ? 'Hii ni mara ya kwanza: sajili Password imara ya Admin. Baada ya hapo, hakuna mtu atakayeweza kuingia bila password hii.'
-                : passwordVerified
-                  ? `Password imethibitishwa. Ingia na akaunti ya mmiliki (${ADMIN_EMAIL}) kufungua database.`
-                  : 'Ingiza Password ya Admin ili kuendelea. Sehemu hii inadai password kila mara mtu anapobonyeza.'}
+            {passwordVerified
+              ? `Password imethibitishwa. Ingia na akaunti ya mmiliki (${ADMIN_EMAIL}) kufungua database.`
+              : 'Ingiza Password ya Admin ili kuendelea. Password inakaguliwa ndani ya app moja kwa moja.'}
           </p>
         </div>
 
-        {checking ? (
-          <div className="py-8 text-center text-sm text-zinc-400">
-            Inapakia mfumo wa usalama...
-          </div>
-        ) : passwordVerified && !isAuthorizedAdmin ? (
+        {passwordVerified && !isAuthorizedAdmin ? (
           <div className="space-y-4">
             <div className="bg-emerald-950/50 border border-emerald-500/40 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-emerald-200">
               <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
               <div>
                 <p className="font-semibold">Password ya Admin ni sahihi</p>
                 <p className="text-emerald-100/80 mt-0.5">
-                  Sasa thibitisha akaunti ya mmiliki <strong>{ADMIN_EMAIL}</strong> kupitia Google ili Firestore iruhusu kuona data zote.
+                  Sasa thibitisha akaunti ya mmiliki <strong>{ADMIN_EMAIL}</strong> kupitia Google ili database iruhusu kuona na kuhariri data zote.
                 </p>
               </div>
             </div>
@@ -267,98 +199,7 @@ export const AdminPasswordGate: React.FC<AdminPasswordGateProps> = ({
               </button>
             )}
           </div>
-        ) : !configured ? (
-          // First-run Admin Password Setup (only allowed for verified owner)
-          !isAuthorizedAdmin ? (
-            <div className="space-y-4">
-              <div className="bg-amber-950/45 border border-[#D4AF37]/45 rounded-xl p-3.5 text-xs text-amber-100 leading-relaxed space-y-1.5">
-                <p className="font-semibold text-[#D4AF37]">Hatua ya 1: Thibitisha kuwa wewe ni Mmiliki</p>
-                <p>
-                  Kabla ya kuweka Password ya Admin kwa mara ya kwanza, ingia na akaunti rasmi ya mmiliki: <strong>{ADMIN_EMAIL}</strong>.
-                </p>
-                {hasAuthUser && (
-                  <p className="text-red-300">
-                    Akaunti ya sasa ({userEmail || 'haijathibitishwa'}) haina ruhusa ya mmiliki.
-                  </p>
-                )}
-              </div>
-
-              <button
-                type="button"
-                onClick={handleGoogleSignIn}
-                disabled={submitting}
-                className="w-full min-h-[48px] bg-[#D4AF37] hover:bg-[#e1be4e] disabled:opacity-60 text-[#0d0d0d] font-bold text-sm rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <ShieldCheck className="w-4 h-4" />
-                <span>Ingia na Google kama Mmiliki</span>
-              </button>
-
-              {hasAuthUser && (
-                <button
-                  type="button"
-                  onClick={() => void logoutFirebase()}
-                  className="w-full min-h-[44px] border border-zinc-700 text-zinc-300 text-xs font-semibold rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>Badili Akaunti</span>
-                </button>
-              )}
-            </div>
-          ) : (
-            <form onSubmit={handleSetupPassword} className="space-y-3.5">
-              <div className="bg-emerald-950/40 border border-emerald-500/40 rounded-xl p-3 text-xs text-emerald-200 flex items-start gap-2">
-                <KeyRound className="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" />
-                <span>
-                  Hatua ya 2: Weka Password ya Admin (angalau herufi 8). Ikishasajiliwa, itahifadhiwa kwa usimbaji wa server (`scrypt`) na kufungwa moja kwa moja.
-                </span>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs text-zinc-300">Password mpya ya Admin</label>
-                <div className="relative">
-                  <input
-                    type={showPass ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Angalau herufi 8"
-                    autoComplete="new-password"
-                    className="w-full min-h-[46px] pl-3.5 pr-11 bg-[#1a1a1a] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPass((s) => !s)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-200 cursor-pointer"
-                    aria-label={showPass ? 'Ficha password' : 'Onyesha password'}
-                  >
-                    {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-1">
-                <label className="block text-xs text-zinc-300">Thibitisha Password ya Admin</label>
-                <input
-                  type={showPass ? 'text' : 'password'}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Andika tena password ile ile"
-                  autoComplete="new-password"
-                  className="w-full min-h-[46px] px-3.5 bg-[#1a1a1a] border border-zinc-700 focus:border-[#D4AF37] focus:outline-none rounded-xl text-sm text-white placeholder:text-zinc-500"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full min-h-[48px] bg-[#D4AF37] hover:bg-[#e1be4e] disabled:opacity-60 text-[#0d0d0d] font-bold text-sm rounded-xl inline-flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Lock className="w-4 h-4" />
-                <span>{submitting ? 'Inafunga Admin...' : 'Hifadhi & Funga Sehemu ya Admin'}</span>
-              </button>
-            </form>
-          )
         ) : (
-          // Standard Admin Password Gate (demanded every single time)
           <form onSubmit={handleVerifyPassword} className="space-y-3.5">
             <div className="space-y-1">
               <label className="block text-xs text-zinc-300">Password ya Admin</label>
@@ -381,6 +222,11 @@ export const AdminPasswordGate: React.FC<AdminPasswordGateProps> = ({
                   {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
+              {!hasCustomPasscode && (
+                <p className="text-[11px] text-zinc-500 pt-0.5">
+                  Badili password ya mwanzo mara moja ukiingia kwenye <strong>Dharura / Settings</strong>.
+                </p>
+              )}
             </div>
 
             <button
@@ -409,7 +255,7 @@ export const AdminPasswordGate: React.FC<AdminPasswordGateProps> = ({
         )}
 
         <p className="text-[11px] text-center text-zinc-500 leading-relaxed">
-          Sehemu ya Admin inalindwa kwa tabaka 2: Password iliyosimbwa kwenye server na akaunti ya mmiliki iliyothibitishwa.
+          Data zote za Admin kwenye database bado zinalindwa na akaunti ya mmiliki iliyothibitishwa.
         </p>
       </div>
     </div>
