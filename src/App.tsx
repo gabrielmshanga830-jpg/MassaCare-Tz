@@ -494,11 +494,14 @@ export function AppContent() {
 
   const authorizedAdmin = isAdminUser(authUser);
 
-  // Admin opens directly after entering the correct local Admin password
+  // Admin has its own Google owner login (Step 1) + local Admin password (Step 2)
   if (selectedRole === 'admin') {
-    if (!adminToken) {
+    if (!authorizedAdmin || !adminToken) {
       return (
         <AdminPasswordGate
+          hasAuthUser={Boolean(authUser)}
+          userEmail={authUser?.email || ''}
+          isAuthorizedAdmin={authorizedAdmin}
           onBack={handleSwitchRole}
           onUnlocked={(token, source) => {
             setAdminToken(token);

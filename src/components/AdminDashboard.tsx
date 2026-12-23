@@ -659,38 +659,38 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             onClick={() => setSection('approvals')}
             className="bg-[#1a1a1a] border border-[#D4AF37]/50 hover:border-[#D4AF37] rounded-xl p-4 text-center cursor-pointer transition"
           >
-            <p className="font-mono-num text-2xl font-bold text-[#D4AF37]">
-              {!isAuthorizedAdmin || streamErrors.providerProfiles ? '—' : pendingAppsCount}
+            <p className={`font-mono-num font-bold text-[#D4AF37] ${!isAuthorizedAdmin || streamErrors.providerProfiles ? 'text-xs leading-8' : 'text-2xl'}`}>
+              {!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.providerProfiles ? 'Hitilafu' : pendingAppsCount}
             </p>
             <p className="text-[11px] text-zinc-300 mt-0.5">Maombi Mapya</p>
           </button>
           <div className="bg-[#1a1a1a] border border-red-600/35 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-red-400">
-              {!isAuthorizedAdmin || streamErrors.reports ? '—' : reports.length}
+            <p className={`font-mono-num font-bold text-red-400 ${!isAuthorizedAdmin || streamErrors.reports ? 'text-xs leading-8' : 'text-2xl'}`}>
+              {!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.reports ? 'Hitilafu' : reports.length}
             </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Ripoti</p>
           </div>
           <div className="bg-[#1a1a1a] border border-[#D4AF37]/30 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-[#D4AF37]">
-              {!isAuthorizedAdmin || streamErrors.reviews ? '—' : reviews.length}
+            <p className={`font-mono-num font-bold text-[#D4AF37] ${!isAuthorizedAdmin || streamErrors.reviews ? 'text-xs leading-8' : 'text-2xl'}`}>
+              {!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.reviews ? 'Hitilafu' : reviews.length}
             </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Feedback</p>
           </div>
           <div className="bg-[#1a1a1a] border border-zinc-800 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-emerald-400">
-              {!isAuthorizedAdmin || streamErrors.bookings ? '—' : bookings.length}
+            <p className={`font-mono-num font-bold text-emerald-400 ${!isAuthorizedAdmin || streamErrors.bookings ? 'text-xs leading-8' : 'text-2xl'}`}>
+              {!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.bookings ? 'Hitilafu' : bookings.length}
             </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Booking Zote</p>
           </div>
           <div className="bg-[#1a1a1a] border border-zinc-800 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-white">
-              {!isAuthorizedAdmin || streamErrors.users ? '—' : users.length}
+            <p className={`font-mono-num font-bold text-white ${!isAuthorizedAdmin || streamErrors.users ? 'text-xs leading-8' : 'text-2xl'}`}>
+              {!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.users ? 'Hitilafu' : users.length}
             </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Watumiaji</p>
           </div>
           <div className="bg-[#1a1a1a] border border-zinc-800 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-[#ffcc00]">
-              {!isAuthorizedAdmin || streamErrors.conversations ? '—' : conversations.length}
+            <p className={`font-mono-num font-bold text-[#ffcc00] ${!isAuthorizedAdmin || streamErrors.conversations ? 'text-xs leading-8' : 'text-2xl'}`}>
+              {!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.conversations ? 'Hitilafu' : conversations.length}
             </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Mazungumzo</p>
           </div>
@@ -700,15 +700,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="bg-amber-950/35 border border-amber-500/35 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100 leading-relaxed">
             <Lock className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
             <p>
-              Dashboard imefunguliwa kwa <strong className="text-white">Password ya Admin</strong>.
-              Ili kuona data zote live (<code className="text-amber-200">users</code>,{' '}
-              <code className="text-amber-200">bookings</code>,{' '}
-              <code className="text-amber-200">providerProfiles</code>,{' '}
-              <code className="text-amber-200">conversations</code>,{' '}
-              <code className="text-amber-200">reviews</code>,{' '}
-              <code className="text-amber-200">reports</code>), ingia kwanza na{' '}
-              <strong className="text-white">{ADMIN_EMAIL}</strong> (kupitia Google) kwenye{' '}
-              <strong className="text-white">Mteja / Mtoa Huduma</strong> kisha rudi hapa.
+              Ingia kwanza kwa Google (<strong className="text-white">{ADMIN_EMAIL}</strong>) kwenye
+              ukurasa wa Admin ili data zote live zionekane.
             </p>
           </div>
         )}
@@ -735,27 +728,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             [
               {
                 id: 'approvals',
-                label: `Maombi ya Wataalamu (${!isAuthorizedAdmin || streamErrors.providerProfiles ? '—' : pendingAppsCount})`,
+                label: `Maombi ya Wataalamu (${!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.providerProfiles ? 'Hitilafu' : pendingAppsCount})`,
               },
               {
                 id: 'reports',
-                label: `Ripoti (${!isAuthorizedAdmin || streamErrors.reports ? '—' : reports.length})`,
+                label: `Ripoti (${!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.reports ? 'Hitilafu' : reports.length})`,
               },
               {
                 id: 'feedback',
-                label: `Feedback (${!isAuthorizedAdmin || streamErrors.reviews ? '—' : reviews.length})`,
+                label: `Feedback (${!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.reviews ? 'Hitilafu' : reviews.length})`,
               },
               {
                 id: 'bookings',
-                label: `Booking (${!isAuthorizedAdmin || streamErrors.bookings ? '—' : bookings.length})`,
+                label: `Booking (${!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.bookings ? 'Hitilafu' : bookings.length})`,
               },
               {
                 id: 'users',
-                label: `Watumiaji (${!isAuthorizedAdmin || streamErrors.users ? '—' : users.length})`,
+                label: `Watumiaji (${!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.users ? 'Hitilafu' : users.length})`,
               },
               {
                 id: 'chats',
-                label: `Chat (${!isAuthorizedAdmin || streamErrors.conversations ? '—' : conversations.length})`,
+                label: `Chat (${!isAuthorizedAdmin ? 'Ingia kwanza' : streamErrors.conversations ? 'Hitilafu' : conversations.length})`,
               },
               { id: 'providers', label: 'Wataalamu' },
               { id: 'cms', label: 'Hariri App' },
