@@ -151,7 +151,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [blockReason, setBlockReason] = useState('');
   const [savingBlock, setSavingBlock] = useState(false);
 
-  const [streamError, setStreamError] = useState<string | null>(null);
+  const [streamErrors, setStreamErrors] = useState<Record<string, string>>({});
 
   const loadAll = async () => {
     if (!isAuthorizedAdmin) {
@@ -159,36 +159,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       return;
     }
     setLoading(true);
-    setStreamError(null);
-    try {
-      const [u, b, rp, rv, apps] = await Promise.all([
-        listAllUsers(),
-        listAllBookings(),
-        listAllReports(),
-        listAllReviews(),
-        listAllProviderProfiles(),
-      ]);
-      setUsers(u);
-      setBookings(b);
-      setReports(rp);
-      setReviews(rv);
-      setProviderApps(apps);
-    } catch (err) {
-      console.error('Admin load error:', err);
-      onNotify('Imeshindikana kupakia baadhi ya taarifa za Admin.');
-    } finally {
-      setLoading(false);
+    const results = await Promise.allSettled([
+      listAllUsers(),
+      listAllBookings(),
+      listAllReports(),
+      listAllReviews(),
+      listAllProviderProfiles(),
+    ]);
+    const names = ['users', 'bookings', 'reports', 'reviews', 'providerProfiles'] as const;
+    const nextErrors: Record<string, string> = {};
+    if (results[0].status === 'fulfilled') setUsers(results[0].value);
+    else nextErrors[names[0]] = results[0].reason?.message || 'ruhusa imekataliwa';
+    if (results[1].status === 'fulfilled') setBookings(results[1].value);
+    else nextErrors[names[1]] = results[1].reason?.message || 'ruhusa imekataliwa';
+    if (results[2].status === 'fulfilled') setReports(results[2].value);
+    else nextErrors[names[2]] = results[2].reason?.message || 'ruhusa imekataliwa';
+    if (results[3].status === 'fulfilled') setReviews(results[3].value);
+    else nextErrors[names[3]] = results[3].reason?.message || 'ruhusa imekataliwa';
+    if (results[4].status === 'fulfilled') setProviderApps(results[4].value);
+    else nextErrors[names[4]] = results[4].reason?.message || 'ruhusa imekataliwa';
+
+    setStreamErrors((prev) => {
+      const merged = { ...prev };
+      names.forEach((n) => {
+        if (nextErrors[n]) merged[n] = nextErrors[n];
+        else delete merged[n];
+      });
+      return merged;
+    });
+
+    if (Object.keys(nextErrors).length > 0) {
+      onNotify(`Baadhi ya collections zimeshindwa: ${Object.keys(nextErrors).join(', ')}`);
     }
+    setLoading(false);
   };
 
   useEffect(() => {
     if (!isAuthorizedAdmin) {
       setLoading(false);
-      setStreamError(null);
+      setStreamErrors({});
       return;
     }
     setLoading(true);
-    setStreamError(null);
+    setStreamErrors({});
     const pending = new Set([
       'users',
       'bookings',
@@ -201,11 +214,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       pending.delete(name);
       if (pending.size === 0) setLoading(false);
     };
+    const clearSubError = (name: string) => {
+      setStreamErrors((prev) => {
+        if (!(name in prev)) return prev;
+        const copy = { ...prev };
+        delete copy[name];
+        return copy;
+      });
+    };
     const handleSubError = (name: string, err: Error) => {
       console.error(`Admin ${name} stream error:`, err);
-      setStreamError(
-        `Imeshindikana kusoma collection "${name}" (${err.message || 'ruhusa imekataliwa'}).`
-      );
+      setStreamErrors((prev) => ({
+        ...prev,
+        [name]: err.message || 'ruhusa imekataliwa',
+      }));
       markSettled(name);
     };
 
@@ -213,6 +235,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       subscribeAllUsersForAdmin(
         (list) => {
           setUsers(list);
+          clearSubError('users');
           markSettled('users');
         },
         (err) => handleSubError('users', err)
@@ -220,6 +243,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       subscribeAllBookingsForAdmin(
         (list) => {
           setBookings(list);
+          clearSubError('bookings');
           markSettled('bookings');
         },
         (err) => handleSubError('bookings', err)
@@ -227,6 +251,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       subscribeAllReportsForAdmin(
         (list) => {
           setReports(list);
+          clearSubError('reports');
           markSettled('reports');
         },
         (err) => handleSubError('reports', err)
@@ -234,6 +259,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       subscribeAllReviewsForAdmin(
         (list) => {
           setReviews(list);
+          clearSubError('reviews');
           markSettled('reviews');
         },
         (err) => handleSubError('reviews', err)
@@ -241,6 +267,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       subscribeAllProviderProfilesForAdmin(
         (list) => {
           setProviderApps(list);
+          clearSubError('providerProfiles');
           markSettled('providerProfiles');
         },
         (err) => handleSubError('providerProfiles', err)
@@ -248,6 +275,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       subscribeAllConversationsForAdmin(
         (list) => {
           setConversations(list);
+          clearSubError('conversations');
           markSettled('conversations');
         },
         (err) => handleSubError('conversations', err)
@@ -631,27 +659,39 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             onClick={() => setSection('approvals')}
             className="bg-[#1a1a1a] border border-[#D4AF37]/50 hover:border-[#D4AF37] rounded-xl p-4 text-center cursor-pointer transition"
           >
-            <p className="font-mono-num text-2xl font-bold text-[#D4AF37]">{pendingAppsCount}</p>
+            <p className="font-mono-num text-2xl font-bold text-[#D4AF37]">
+              {!isAuthorizedAdmin || streamErrors.providerProfiles ? '—' : pendingAppsCount}
+            </p>
             <p className="text-[11px] text-zinc-300 mt-0.5">Maombi Mapya</p>
           </button>
           <div className="bg-[#1a1a1a] border border-red-600/35 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-red-400">{reports.length}</p>
+            <p className="font-mono-num text-2xl font-bold text-red-400">
+              {!isAuthorizedAdmin || streamErrors.reports ? '—' : reports.length}
+            </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Ripoti</p>
           </div>
           <div className="bg-[#1a1a1a] border border-[#D4AF37]/30 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-[#D4AF37]">{reviews.length}</p>
+            <p className="font-mono-num text-2xl font-bold text-[#D4AF37]">
+              {!isAuthorizedAdmin || streamErrors.reviews ? '—' : reviews.length}
+            </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Feedback</p>
           </div>
           <div className="bg-[#1a1a1a] border border-zinc-800 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-emerald-400">{bookings.length}</p>
+            <p className="font-mono-num text-2xl font-bold text-emerald-400">
+              {!isAuthorizedAdmin || streamErrors.bookings ? '—' : bookings.length}
+            </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Booking Zote</p>
           </div>
           <div className="bg-[#1a1a1a] border border-zinc-800 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-white">{users.length}</p>
+            <p className="font-mono-num text-2xl font-bold text-white">
+              {!isAuthorizedAdmin || streamErrors.users ? '—' : users.length}
+            </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Watumiaji</p>
           </div>
           <div className="bg-[#1a1a1a] border border-zinc-800 rounded-xl p-4 text-center">
-            <p className="font-mono-num text-2xl font-bold text-[#ffcc00]">{conversations.length}</p>
+            <p className="font-mono-num text-2xl font-bold text-[#ffcc00]">
+              {!isAuthorizedAdmin || streamErrors.conversations ? '—' : conversations.length}
+            </p>
             <p className="text-[11px] text-zinc-400 mt-0.5">Mazungumzo</p>
           </div>
         </div>
@@ -666,17 +706,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <code className="text-amber-200">providerProfiles</code>,{' '}
               <code className="text-amber-200">conversations</code>,{' '}
               <code className="text-amber-200">reviews</code>,{' '}
-              <code className="text-amber-200">reports</code>), ingia kwanza na akaunti ya mmiliki{' '}
-              <strong className="text-white">{ADMIN_EMAIL}</strong> kupitia{' '}
+              <code className="text-amber-200">reports</code>), ingia kwanza na{' '}
+              <strong className="text-white">{ADMIN_EMAIL}</strong> (kupitia Google) kwenye{' '}
               <strong className="text-white">Mteja / Mtoa Huduma</strong> kisha rudi hapa.
             </p>
           </div>
         )}
 
-        {isAuthorizedAdmin && streamError && (
+        {isAuthorizedAdmin && Object.keys(streamErrors).length > 0 && (
           <div className="bg-red-950/45 border border-red-500/45 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-red-100 leading-relaxed">
             <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-            <p>{streamError}</p>
+            <div className="space-y-1">
+              <p className="font-semibold text-white">
+                Hitilafu ya kusoma data live kutoka Firestore:
+              </p>
+              {Object.entries(streamErrors).map(([colName, msg]) => (
+                <p key={colName}>
+                  <code className="text-red-200">{colName}</code>: {msg}
+                </p>
+              ))}
+            </div>
           </div>
         )}
 
@@ -686,13 +735,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             [
               {
                 id: 'approvals',
-                label: `Maombi ya Wataalamu${pendingAppsCount > 0 ? ` (${pendingAppsCount})` : ''}`,
+                label: `Maombi ya Wataalamu (${!isAuthorizedAdmin || streamErrors.providerProfiles ? '—' : pendingAppsCount})`,
               },
-              { id: 'reports', label: `Ripoti (${reports.length})` },
-              { id: 'feedback', label: `Feedback (${reviews.length})` },
-              { id: 'bookings', label: `Booking (${bookings.length})` },
-              { id: 'users', label: `Watumiaji (${users.length})` },
-              { id: 'chats', label: `Chat (${conversations.length})` },
+              {
+                id: 'reports',
+                label: `Ripoti (${!isAuthorizedAdmin || streamErrors.reports ? '—' : reports.length})`,
+              },
+              {
+                id: 'feedback',
+                label: `Feedback (${!isAuthorizedAdmin || streamErrors.reviews ? '—' : reviews.length})`,
+              },
+              {
+                id: 'bookings',
+                label: `Booking (${!isAuthorizedAdmin || streamErrors.bookings ? '—' : bookings.length})`,
+              },
+              {
+                id: 'users',
+                label: `Watumiaji (${!isAuthorizedAdmin || streamErrors.users ? '—' : users.length})`,
+              },
+              {
+                id: 'chats',
+                label: `Chat (${!isAuthorizedAdmin || streamErrors.conversations ? '—' : conversations.length})`,
+              },
               { id: 'providers', label: 'Wataalamu' },
               { id: 'cms', label: 'Hariri App' },
               { id: 'publish', label: 'Shiriki & Play Store' },
