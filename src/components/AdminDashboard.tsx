@@ -61,7 +61,6 @@ import {
   Plus,
   RefreshCw,
   Send,
-  ShieldAlert,
   ShieldCheck,
   Star,
   Trash2,
@@ -117,7 +116,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [editingProvider, setEditingProvider] = useState<'new' | ProviderProfile | null>(null);
   const [deletingProvider, setDeletingProvider] = useState<ProviderProfile | null>(null);
   const [deletingProviderBusy, setDeletingProviderBusy] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(isAuthorizedAdmin);
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [reports, setReports] = useState<ProblemReport[]>([]);
@@ -148,7 +147,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [savingBlock, setSavingBlock] = useState(false);
 
   const loadAll = async () => {
-    if (!isAuthorizedAdmin) return;
+    if (!isAuthorizedAdmin) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [u, b, rp, rv, apps] = await Promise.all([
@@ -172,7 +174,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   };
 
   useEffect(() => {
-    if (!isAuthorizedAdmin) return;
+    if (!isAuthorizedAdmin) {
+      setLoading(false);
+      return;
+    }
     void loadAll();
     const unsub = subscribeAllConversationsForAdmin((list) => {
       setConversations(list);
@@ -183,7 +188,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   // Load full gallery photos when Admin opens a provider application
   useEffect(() => {
-    if (!selectedApp) {
+    if (!selectedApp || !isAuthorizedAdmin) {
       setSelectedAppPhotos([]);
       setReviewNote('');
       return;
@@ -203,10 +208,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     return () => {
       active = false;
     };
-  }, [selectedApp]);
+  }, [selectedApp, isAuthorizedAdmin]);
 
   useEffect(() => {
-    if (!selectedConv) {
+    if (!selectedConv || !isAuthorizedAdmin) {
       setConvMessages([]);
       return;
     }
@@ -215,44 +220,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       (msgs) => setConvMessages(msgs)
     );
     return () => unsub();
-  }, [selectedConv]);
-
-  if (!isAuthorizedAdmin) {
-    return (
-      <div className="min-h-screen bg-[#0d0d0d] text-zinc-100 flex items-center justify-center p-6">
-        <div className="max-w-md w-full bg-[#1a1a1a] border border-red-600/60 rounded-2xl p-6 text-center space-y-4">
-          <div className="flex justify-start">
-            <BackButton onClick={onSwitchRole} label="Rudi Nyuma" />
-          </div>
-          <ShieldAlert className="w-10 h-10 text-red-400 mx-auto" />
-          <h1 className="font-serif-brand text-3xl font-semibold text-white">
-            Huna Ruhusa ya Admin
-          </h1>
-          <p className="text-sm text-zinc-400 leading-relaxed">
-            Sehemu hii imefungwa kwa mmiliki rasmi wa MassaCare Tz pekee (
-            <strong className="text-zinc-200">{ADMIN_EMAIL}</strong>). Akaunti yako ya sasa ni{' '}
-            <strong className="text-zinc-200">{profile.email || 'haijathibitishwa'}</strong>.
-          </p>
-          <div className="flex flex-col gap-2">
-            <button
-              type="button"
-              onClick={onSwitchRole}
-              className="w-full min-h-[46px] bg-[#D4AF37] text-[#0d0d0d] font-semibold text-sm rounded-xl cursor-pointer"
-            >
-              Rudi Kuchagua Jukumu
-            </button>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="w-full min-h-[44px] border border-zinc-700 text-zinc-300 text-sm rounded-xl cursor-pointer"
-            >
-              Ondoka (Ingia na Akaunti ya Admin)
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  }, [selectedConv, isAuthorizedAdmin]);
 
   const handleReportStatus = async (id: string, status: ReportStatus) => {
     try {
@@ -614,6 +582,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <p className="text-[11px] text-zinc-400 mt-0.5">Mazungumzo</p>
           </div>
         </div>
+
+        {!isAuthorizedAdmin && (
+          <div className="bg-amber-950/35 border border-amber-500/35 rounded-xl px-4 py-3 flex items-start gap-2.5 text-xs text-amber-100 leading-relaxed">
+            <Lock className="w-4 h-4 text-[#D4AF37] shrink-0 mt-0.5" />
+            <p>
+              Dashboard imefunguliwa kwa <strong className="text-white">Password ya Admin</strong>.
+              Sehemu za <strong className="text-white">Shiriki &amp; Play Store</strong>,{' '}
+              <strong className="text-white">Dharura / Settings</strong>, na kubadili password ya
+              Admin zinafanya kazi moja kwa moja. Data binafsi za wateja kwenye database bado
+              zinalindwa na sheria za usalama za Firebase.
+            </p>
+          </div>
+        )}
 
         {/* Navigation Tabs */}
         <div className="flex gap-2 overflow-x-auto no-scrollbar border-b border-zinc-800">

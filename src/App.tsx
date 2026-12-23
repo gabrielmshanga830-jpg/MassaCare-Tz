@@ -27,6 +27,7 @@ import {
 } from './data/therapists';
 import { providerProfileToTherapist } from './utils/providerMapper';
 import {
+  ADMIN_EMAIL,
   AppConfig,
   AppRole,
   AppTab,
@@ -493,14 +494,11 @@ export function AppContent() {
 
   const authorizedAdmin = isAdminUser(authUser);
 
-  // Admin ALWAYS passes through the server-verified password gate first
+  // Admin opens directly after entering the correct local Admin password
   if (selectedRole === 'admin') {
-    if (!adminToken || !authUser || !profile || !authorizedAdmin) {
+    if (!adminToken) {
       return (
         <AdminPasswordGate
-          hasAuthUser={Boolean(authUser)}
-          userEmail={authUser?.email || ''}
-          isAuthorizedAdmin={authorizedAdmin}
           onBack={handleSwitchRole}
           onUnlocked={(token, source) => {
             setAdminToken(token);
@@ -583,6 +581,52 @@ export function AppContent() {
     }
   }
 
+  if (selectedRole === 'admin') {
+    const adminProfile: UserProfile = profile || {
+      userId: 'local_admin',
+      name: 'Admin MassaCare Tz',
+      email: ADMIN_EMAIL,
+      phone: '',
+      city: 'Dar es Salaam',
+      role: 'therapist',
+    };
+    return (
+      <>
+        <SafetyBanner
+          textSw={appConfig.safetyBannerSw}
+          textEn={appConfig.safetyBannerEn}
+          announcement={appConfig.announcement}
+          announcementActive={appConfig.announcementActive}
+        />
+        <AdminDashboard
+          profile={adminProfile}
+          isAuthorizedAdmin={authorizedAdmin}
+          adminToken={adminToken || ''}
+          adminLockSource={adminLockSource}
+          onTokenRefreshed={(nextToken) => setAdminToken(nextToken)}
+          onSwitchRole={handleSwitchRole}
+          onLogout={handleLogout}
+          onNotify={showToast}
+          appConfig={appConfig}
+          onAppConfigSaved={(next) => setAppConfig(next)}
+        />
+        <OfflineIndicator />
+        {toast && (
+          <div
+            role="status"
+            className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] max-w-[90vw] bg-[#D4AF37] text-[#0d0d0d] text-xs sm:text-sm font-bold px-4 py-2.5 rounded-full shadow-xl text-center"
+          >
+            {toast}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  if (!profile) {
+    return null;
+  }
+
   if (selectedRole === 'provider') {
     return (
       <>
@@ -598,40 +642,6 @@ export function AppContent() {
           onSwitchRole={handleSwitchRole}
           onLogout={handleLogout}
           onNotify={showToast}
-        />
-        <OfflineIndicator />
-        {toast && (
-          <div
-            role="status"
-            className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] max-w-[90vw] bg-[#D4AF37] text-[#0d0d0d] text-xs sm:text-sm font-bold px-4 py-2.5 rounded-full shadow-xl text-center"
-          >
-            {toast}
-          </div>
-        )}
-      </>
-    );
-  }
-
-  if (selectedRole === 'admin') {
-    return (
-      <>
-        <SafetyBanner
-          textSw={appConfig.safetyBannerSw}
-          textEn={appConfig.safetyBannerEn}
-          announcement={appConfig.announcement}
-          announcementActive={appConfig.announcementActive}
-        />
-        <AdminDashboard
-          profile={profile}
-          isAuthorizedAdmin={authorizedAdmin}
-          adminToken={adminToken || ''}
-          adminLockSource={adminLockSource}
-          onTokenRefreshed={(nextToken) => setAdminToken(nextToken)}
-          onSwitchRole={handleSwitchRole}
-          onLogout={handleLogout}
-          onNotify={showToast}
-          appConfig={appConfig}
-          onAppConfigSaved={(next) => setAppConfig(next)}
         />
         <OfflineIndicator />
         {toast && (
